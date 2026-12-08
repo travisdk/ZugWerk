@@ -1,0 +1,552 @@
+import { DEFAULT_NEW_PER_DAY, DEFAULT_RETENTION, PROBLEM_FAIL_COUNT, studyUrlBase } from './constants';
+import type { SqlDriver, SqlValue } from './driver';
+import type { ChapterRow, IndexStore, StudyRow } from '../core/indexer';
+import type { DrillCard, DrillOpening, ReviewRecord } from '../core/drill';
+import { endOfLocalDay, newCardState, startOfLocalDay } from '../core/srs';
+import type { CardState } from '../core/srs';
+import type { Color, MoveNodeData, OpeningTree, Shape } from '../core/types';
+
+// ---------------------------------------------------------------- settings
+
+export interface Settings {
+  newPerDay: number;
+  retention: number;
+  sound: boolean;
+  language: 'en' | 'da';
+  boardTheme: 'brown' | 'green' | 'blue' | 'grey';
+  pieceSet: 'classic' | 'bold';
+  lichessToken: string;
+  indexCurated: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  newPerDay: DEFAULT_NEW_PER_DAY,
+  retention: DEFAULT_RETENTION,
+  sound: true,
+  language: 'en',
+  boardTheme: 'green',
+  pieceSet: 'classic',
+  lichessToken: '',
+  indexCurated: true,
+};
+
+export class SettingsRepo {
+  constructor(private db: SqlDriver) {}
+  async load(): Promise<Settings> {
+    const rows = await this.db.select<{ key: string; value: string }>(`SELECT key, value FROM settings`);
+    const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+    for (const r of rows) {
+      try {
+        out[r.key] = JSON.parse(r.value);
+      } catch {
+        /* keep default */
+      }
+    }
+    return out as unknown as Settings;
+  }
+  async set<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [key, JSON.stringify(value)],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- helpers
+
+async function insertRows(db: SqlDriver, table: string, cols: string[], rows: SqlValue[][], chunk = 40): Promise<void> {
+  for (let i = 0; i < rows.length; i += chunk) {
+    const part = rows.slice(i, i + chunk);
+    const ph = `(${cols.map(() => '?').join(',')})`;
+    await db.execute(`INSERT OR REPLACE INTO ${table} (${cols.join(',')}) VALUES ${part.map(() => ph).join(',')}`, part.flat());
+  }
+}
+
+// ---------------------------------------------------------------- studies (index)
+
+export interface StoredChapter extends ChapterRow {
+  studyTitle: string;
+  author: string;
+  sourceUrl: string;
+}
+
+export class StudyRepo implements IndexStore {
+  constructor(private db: SqlDriver) {}
+
+  async getStudy(id: string): Promise<StudyRow | undefined> {
+    const r = (await this.db.select<StudyDb>(`SELECT * FROM study WHERE id = ?`, [id]))[0];
+    return r ? toStudyRow(r) : undefined;
+  }
+
+  async putStudy(row: StudyRow): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO study (id, title, author, source_url, updated_at, last_modified, state, chapter_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET title = excluded.title, author = excluded.author, updated_at = excluded.updated_at,
+         last_modified = excluded.last_modified, state = excluded.state, chapter_count = excluded.chapter_count`,
+      [row.id, row.title, row.author, `${studyUrlBase}/${row.id}`, row.updatedAt, row.lastModified, row.state, row.chapterCount],
+    );
+  }
+
+  async pendingStudies(author: string): Promise<StudyRow[]> {
+    const rows = await this.db.select<StudyDb>(
+      `SELECT * FROM study WHERE author = ? COLLATE NOCASE AND state != 'ready' ORDER BY updated_at DESC`,
+      [author],
+    );
+    return rows.map(toStudyRow);
+  }
+
+  async replaceChapters(studyId: string, chapters: ChapterRow[]): Promise<void> {
+    await this.db.execute(`DELETE FROM study_chapter WHERE study_id = ?`, [studyId]);
+    await insertRows(
+      this.db,
+      'study_chapter',
+      ['id', 'study_id', 'chapter_id', 'name', 'eco', 'opening', 'orientation', 'pgn', 'matched_opening_id', 'match_via', 'plies'],
+      chapters.map((c) => [c.id, c.studyId, c.chapterId, c.name, c.eco, c.opening, c.orientation, c.pgn, c.matchedOpeningId, c.matchVia, c.plies]),
+      10,
+    );
+  }
+
+  async getAuthorListedAt(author: string): Promise<number | null> {
+    const r = await this.db.select<{ listed_at: number | null }>(`SELECT listed_at FROM followed_author WHERE username = ? COLLATE NOCASE`, [author]);
+    return r[0]?.listed_at ?? null;
+  }
+
+  async setAuthorListedAt(author: string, at: number): Promise<void> {
+    await this.db.execute(`UPDATE followed_author SET listed_at = ? WHERE username = ? COLLATE NOCASE`, [at, author]);
+  }
+
+  /** Chapters whose matched catalog opening is one of the given ids (a catalog group). */
+  async chaptersForOpenings(openingIds: string[], limit = 60): Promise<StoredChapter[]> {
+    if (openingIds.length === 0) return [];
+    const out: StoredChapter[] = [];
+    for (let i = 0; i < openingIds.length; i += 500) {
+      const ids = openingIds.slice(i, i + 500);
+      const rows = await this.db.select<ChapterDb & StudyDb>(
+        `SELECT c.*, s.title AS study_title, s.author AS author, s.source_url AS source_url, s.updated_at AS updated_at
+         FROM study_chapter c JOIN study s ON s.id = c.study_id
+         WHERE c.matched_opening_id IN (${ids.map(() => '?').join(',')})
+         ORDER BY s.updated_at DESC LIMIT ?`,
+        [...ids, limit],
+      );
+      out.push(...rows.map(toStoredChapter));
+    }
+    return out.slice(0, limit);
+  }
+
+  async getChapter(id: string): Promise<StoredChapter | undefined> {
+    const rows = await this.db.select<ChapterDb & StudyDb>(
+      `SELECT c.*, s.title AS study_title, s.author AS author, s.source_url AS source_url
+       FROM study_chapter c JOIN study s ON s.id = c.study_id WHERE c.id = ?`,
+      [id],
+    );
+    return rows[0] ? toStoredChapter(rows[0]) : undefined;
+  }
+
+  async chaptersOfStudy(studyId: string): Promise<ChapterRow[]> {
+    const rows = await this.db.select<ChapterDb>(`SELECT * FROM study_chapter WHERE study_id = ? ORDER BY rowid`, [studyId]);
+    return rows.map(toChapterRow);
+  }
+
+  async progress(): Promise<{ ready: number; total: number }> {
+    const r = await this.db.select<{ ready: number | null; total: number }>(
+      `SELECT SUM(CASE WHEN state = 'ready' THEN 1 ELSE 0 END) AS ready, COUNT(*) AS total FROM study`,
+    );
+    return { ready: r[0]?.ready ?? 0, total: r[0]?.total ?? 0 };
+  }
+
+  async authorStudyCount(author: string): Promise<number> {
+    const r = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM study WHERE author = ? COLLATE NOCASE AND state = 'ready'`, [author]);
+    return r[0]?.n ?? 0;
+  }
+
+  async removeAuthorStudies(author: string): Promise<void> {
+    await this.db.execute(`DELETE FROM study_chapter WHERE study_id IN (SELECT id FROM study WHERE author = ? COLLATE NOCASE)`, [author]);
+    await this.db.execute(`DELETE FROM study WHERE author = ? COLLATE NOCASE`, [author]);
+  }
+}
+
+interface StudyDb {
+  id: string;
+  title: string;
+  author: string;
+  source_url: string;
+  updated_at: number;
+  last_modified: string | null;
+  state: string;
+  chapter_count: number;
+}
+interface ChapterDb {
+  id: string;
+  study_id: string;
+  chapter_id: string;
+  name: string;
+  eco: string | null;
+  opening: string | null;
+  orientation: string | null;
+  pgn: string;
+  matched_opening_id: string | null;
+  match_via: string;
+  plies: number;
+  study_title?: string;
+}
+const toStudyRow = (r: StudyDb): StudyRow => ({
+  id: r.id,
+  author: r.author,
+  title: r.title,
+  updatedAt: r.updated_at,
+  lastModified: r.last_modified,
+  state: r.state as StudyRow['state'],
+  chapterCount: r.chapter_count,
+});
+const toChapterRow = (r: ChapterDb): ChapterRow => ({
+  id: r.id,
+  studyId: r.study_id,
+  chapterId: r.chapter_id,
+  name: r.name,
+  eco: r.eco,
+  opening: r.opening,
+  orientation: (r.orientation as ChapterRow['orientation']) ?? null,
+  pgn: r.pgn,
+  matchedOpeningId: r.matched_opening_id,
+  matchVia: r.match_via as ChapterRow['matchVia'],
+  plies: r.plies,
+});
+const toStoredChapter = (r: ChapterDb & Partial<StudyDb>): StoredChapter => ({
+  ...toChapterRow(r),
+  studyTitle: r.study_title ?? '',
+  author: r.author ?? '',
+  sourceUrl: r.source_url ? `${r.source_url}/${r.chapter_id}` : '',
+});
+
+// ---------------------------------------------------------------- authors
+
+export interface AuthorRow {
+  username: string;
+  origin: 'curated' | 'user';
+  reason: string;
+  enabled: boolean;
+}
+
+export class AuthorRepo {
+  constructor(private db: SqlDriver) {}
+
+  async list(): Promise<AuthorRow[]> {
+    const rows = await this.db.select<{ username: string; origin: string; reason: string; enabled: number }>(
+      `SELECT username, origin, reason, enabled FROM followed_author ORDER BY origin DESC, username COLLATE NOCASE`,
+    );
+    return rows.map((r) => ({ username: r.username, origin: r.origin as AuthorRow['origin'], reason: r.reason, enabled: r.enabled === 1 }));
+  }
+
+  /** Sync the curated list into the table without touching user follows or enabled flags. */
+  async syncCurated(authors: { username: string; reason: string }[], now: number): Promise<void> {
+    const names = authors.map((a) => a.username.toLowerCase());
+    for (const a of authors) {
+      await this.db.execute(
+        `INSERT INTO followed_author (username, origin, reason, enabled, added_at) VALUES (?, 'curated', ?, 1, ?)
+         ON CONFLICT(username) DO UPDATE SET reason = excluded.reason WHERE origin = 'curated'`,
+        [a.username, a.reason, now],
+      );
+    }
+    // Authors that left the curated list are no longer curated
+    const existing = await this.db.select<{ username: string }>(`SELECT username FROM followed_author WHERE origin = 'curated'`);
+    for (const e of existing) {
+      if (!names.includes(e.username.toLowerCase())) await this.db.execute(`DELETE FROM followed_author WHERE username = ?`, [e.username]);
+    }
+  }
+
+  async follow(username: string, now: number): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO followed_author (username, origin, reason, enabled, added_at) VALUES (?, 'user', '', 1, ?)
+       ON CONFLICT(username) DO UPDATE SET enabled = 1`,
+      [username, now],
+    );
+  }
+
+  async isFollowed(username: string): Promise<boolean> {
+    const r = await this.db.select(`SELECT 1 FROM followed_author WHERE username = ? COLLATE NOCASE AND enabled = 1`, [username]);
+    return r.length > 0;
+  }
+
+  async setEnabled(username: string, enabled: boolean): Promise<void> {
+    await this.db.execute(`UPDATE followed_author SET enabled = ? WHERE username = ?`, [enabled ? 1 : 0, username]);
+  }
+
+  async remove(username: string): Promise<void> {
+    await this.db.execute(`DELETE FROM followed_author WHERE username = ? AND origin = 'user'`, [username]);
+  }
+
+  async enabledUsernames(includeCurated: boolean): Promise<string[]> {
+    const rows = await this.db.select<{ username: string }>(
+      `SELECT username FROM followed_author WHERE enabled = 1 ${includeCurated ? '' : `AND origin = 'user'`} ORDER BY origin DESC`,
+    );
+    return rows.map((r) => r.username);
+  }
+}
+
+// ---------------------------------------------------------------- user openings, nodes, cards
+
+export interface UserOpeningInput {
+  name: string;
+  color: Color;
+  catalogOpeningId?: string | null;
+  sourceKind: 'study' | 'chapter' | 'pgn';
+  sourceStudyId?: string | null;
+  sourceChapterId?: string | null;
+  sourceUrl?: string | null;
+  author?: string | null;
+}
+
+export interface UserOpeningRow extends Required<Omit<UserOpeningInput, 'catalogOpeningId' | 'sourceStudyId' | 'sourceChapterId' | 'sourceUrl' | 'author'>> {
+  id: number;
+  catalogOpeningId: string | null;
+  sourceStudyId: string | null;
+  sourceChapterId: string | null;
+  sourceUrl: string | null;
+  author: string | null;
+  startFen: string;
+  createdAt: number;
+}
+
+export interface OpeningStats {
+  id: number;
+  totalMoves: number;
+  learned: number;
+  memorised: number;
+  dueToday: number;
+  newCards: number;
+}
+
+export class OpeningRepo {
+  constructor(private db: SqlDriver) {}
+
+  async create(input: UserOpeningInput, tree: OpeningTree, now: number): Promise<number> {
+    const res = await this.db.execute(
+      `INSERT INTO user_opening (name, color, catalog_opening_id, source_kind, source_study_id, source_chapter_id, source_url, author, start_fen, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.name,
+        input.color,
+        input.catalogOpeningId ?? null,
+        input.sourceKind,
+        input.sourceStudyId ?? null,
+        input.sourceChapterId ?? null,
+        input.sourceUrl ?? null,
+        input.author ?? null,
+        tree.startFen,
+        now,
+      ],
+    );
+    const id = res.lastInsertId!;
+    await this.saveTree(id, tree);
+    return id;
+  }
+
+  /** Replace an opening's tree (used when the user re-imports an updated study). */
+  async saveTree(id: number, tree: OpeningTree): Promise<void> {
+    await this.db.execute(`DELETE FROM move_node WHERE user_opening_id = ?`, [id]);
+    await insertRows(
+      this.db,
+      'move_node',
+      ['user_opening_id', 'idx', 'parent_idx', 'ply', 'san', 'uci', 'fen_before', 'fen', 'comment', 'shapes', 'is_user_move'],
+      tree.nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0]),
+    );
+  }
+
+  async list(): Promise<UserOpeningRow[]> {
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM user_opening ORDER BY created_at DESC, id DESC`);
+    return rows.map(toOpeningRow);
+  }
+
+  async get(id: number): Promise<UserOpeningRow | undefined> {
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM user_opening WHERE id = ?`, [id]);
+    return rows[0] ? toOpeningRow(rows[0]) : undefined;
+  }
+
+  async findBySource(kind: string, studyId: string | null, chapterId: string | null, color: Color): Promise<UserOpeningRow | undefined> {
+    const rows = await this.db.select<Record<string, SqlValue>>(
+      `SELECT * FROM user_opening WHERE source_kind = ? AND source_study_id IS ? AND source_chapter_id IS ? AND color = ?`,
+      [kind, studyId, chapterId, color],
+    );
+    return rows[0] ? toOpeningRow(rows[0]) : undefined;
+  }
+
+  async getTree(id: number, color: Color): Promise<OpeningTree | undefined> {
+    const op = await this.get(id);
+    if (!op) return undefined;
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM move_node WHERE user_opening_id = ? ORDER BY idx`, [id]);
+    const nodes: MoveNodeData[] = rows.map((r) => ({
+      id: r.idx as number,
+      parent: (r.parent_idx as number | null) ?? null,
+      ply: r.ply as number,
+      san: r.san as string,
+      uci: r.uci as string,
+      fenBefore: r.fen_before as string,
+      fen: r.fen as string,
+      comment: r.comment as string,
+      shapes: JSON.parse(r.shapes as string) as Shape[],
+      isUserMove: r.is_user_move === 1,
+      children: [],
+    }));
+    for (const n of nodes) if (n.parent !== null) nodes[n.parent]?.children.push(n.id);
+    return { color, startFen: op.startFen, nodes };
+  }
+
+  async remove(id: number): Promise<void> {
+    for (const t of ['move_node', 'review_card', 'review_log', 'learned_line']) {
+      await this.db.execute(`DELETE FROM ${t} WHERE user_opening_id = ?`, [id]);
+    }
+    await this.db.execute(`DELETE FROM user_opening WHERE id = ?`, [id]);
+  }
+
+  async rename(id: number, name: string): Promise<void> {
+    await this.db.execute(`UPDATE user_opening SET name = ? WHERE id = ?`, [name, id]);
+  }
+
+  async stats(now: number): Promise<Map<number, OpeningStats>> {
+    const eod = endOfLocalDay(now);
+    const rows = await this.db.select<{ id: number; total: number; learned: number; memorised: number; due: number; fresh: number }>(
+      `SELECT o.id AS id,
+         (SELECT COUNT(*) FROM move_node m WHERE m.user_opening_id = o.id AND m.is_user_move = 1) AS total,
+         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id) AS learned,
+         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND c.state = 2 AND c.scheduled_days >= 7) AS memorised,
+         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND c.reps > 0 AND c.due <= ?) AS due,
+         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND c.reps = 0) AS fresh
+       FROM user_opening o`,
+      [eod],
+    );
+    return new Map(
+      rows.map((r) => [r.id, { id: r.id, totalMoves: r.total, learned: r.learned, memorised: r.memorised, dueToday: r.due, newCards: r.fresh }]),
+    );
+  }
+
+  async markLineLearned(openingId: number, leafIdx: number, now: number): Promise<void> {
+    await this.db.execute(`INSERT OR IGNORE INTO learned_line (user_opening_id, leaf_idx, learned_at) VALUES (?, ?, ?)`, [openingId, leafIdx, now]);
+  }
+
+  async learnedLines(openingId: number): Promise<Set<number>> {
+    const rows = await this.db.select<{ leaf_idx: number }>(`SELECT leaf_idx FROM learned_line WHERE user_opening_id = ?`, [openingId]);
+    return new Set(rows.map((r) => r.leaf_idx));
+  }
+}
+
+function toOpeningRow(r: Record<string, SqlValue>): UserOpeningRow {
+  return {
+    id: r.id as number,
+    name: r.name as string,
+    color: r.color as Color,
+    catalogOpeningId: (r.catalog_opening_id as string | null) ?? null,
+    sourceKind: r.source_kind as UserOpeningRow['sourceKind'],
+    sourceStudyId: (r.source_study_id as string | null) ?? null,
+    sourceChapterId: (r.source_chapter_id as string | null) ?? null,
+    sourceUrl: (r.source_url as string | null) ?? null,
+    author: (r.author as string | null) ?? null,
+    startFen: r.start_fen as string,
+    createdAt: r.created_at as number,
+  };
+}
+
+export class CardRepo {
+  constructor(private db: SqlDriver) {}
+
+  /** Create fresh cards for these user-move nodes (existing cards stay untouched). */
+  async ensureCards(openingId: number, nodeIdxs: number[], now: number): Promise<number> {
+    const before = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM review_card WHERE user_opening_id = ?`, [openingId]);
+    const s = newCardState(now);
+    for (let i = 0; i < nodeIdxs.length; i += 40) {
+      const part = nodeIdxs.slice(i, i + 40);
+      await this.db.execute(
+        `INSERT OR IGNORE INTO review_card (user_opening_id, node_idx, due, stability, difficulty, scheduled_days, learning_steps, reps, lapses, state, last_review, fails, created_at)
+         VALUES ${part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)').join(',')}`,
+        part.flatMap((idx) => [openingId, idx, s.due, s.stability, s.difficulty, s.scheduledDays, s.learningSteps, s.reps, s.lapses, s.state, now]),
+      );
+    }
+    const after = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM review_card WHERE user_opening_id = ?`, [openingId]);
+    return (after[0]?.n ?? 0) - (before[0]?.n ?? 0);
+  }
+
+  async loadAll(openings: { id: number; name: string; color: Color }[], trees: Map<number, OpeningTree>): Promise<DrillOpening[]> {
+    const rows = await this.db.select<Record<string, number | null>>(`SELECT * FROM review_card`);
+    const byOpening = new Map<number, Map<number, DrillCard>>();
+    for (const r of rows) {
+      const oid = r.user_opening_id as number;
+      let m = byOpening.get(oid);
+      if (!m) byOpening.set(oid, (m = new Map()));
+      m.set(r.node_idx as number, {
+        nodeId: r.node_idx as number,
+        fails: r.fails as number,
+        state: rowToState(r),
+      });
+    }
+    const out: DrillOpening[] = [];
+    for (const o of openings) {
+      const tree = trees.get(o.id);
+      if (tree) out.push({ id: o.id, name: o.name, color: o.color, tree, cards: byOpening.get(o.id) ?? new Map() });
+    }
+    return out;
+  }
+
+  async saveReview(rec: ReviewRecord): Promise<void> {
+    const a = rec.after;
+    await this.db.execute(
+      `UPDATE review_card SET due = ?, stability = ?, difficulty = ?, scheduled_days = ?, learning_steps = ?, reps = ?, lapses = ?, state = ?, last_review = ?, fails = ?
+       WHERE user_opening_id = ? AND node_idx = ?`,
+      [a.due, a.stability, a.difficulty, a.scheduledDays, a.learningSteps, a.reps, a.lapses, a.state, a.lastReview, rec.fails, rec.openingId, rec.nodeId],
+    );
+    const l = rec.log;
+    await this.db.execute(
+      `INSERT INTO review_log (user_opening_id, node_idx, rating, state_before, due, stability, difficulty, scheduled_days, reviewed_at, duration_ms, wrong_attempts, hint_used, was_new)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [rec.openingId, rec.nodeId, l.rating, l.stateBefore, l.due, l.stability, l.difficulty, l.scheduledDays, l.reviewedAt, rec.durationMs, rec.wrongAttempts, rec.hintUsed ? 1 : 0, rec.wasNew ? 1 : 0],
+    );
+  }
+
+  async newStartedToday(now: number): Promise<number> {
+    const r = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM review_log WHERE was_new = 1 AND reviewed_at >= ?`, [startOfLocalDay(now)]);
+    return r[0]?.n ?? 0;
+  }
+
+  async reviewedToday(now: number): Promise<number> {
+    const r = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM review_log WHERE reviewed_at >= ?`, [startOfLocalDay(now)]);
+    return r[0]?.n ?? 0;
+  }
+
+  async problemCount(): Promise<number> {
+    const r = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM review_card WHERE fails >= ?`, [PROBLEM_FAIL_COUNT]);
+    return r[0]?.n ?? 0;
+  }
+
+  /** Reset a card so it is practised again soon (used after the user re-learns a problem move). */
+  async resetFails(openingId: number, nodeIdx: number): Promise<void> {
+    await this.db.execute(`UPDATE review_card SET fails = 0 WHERE user_opening_id = ? AND node_idx = ?`, [openingId, nodeIdx]);
+  }
+}
+
+function rowToState(r: Record<string, number | null>): CardState {
+  return {
+    due: r.due as number,
+    stability: r.stability as number,
+    difficulty: r.difficulty as number,
+    scheduledDays: r.scheduled_days as number,
+    learningSteps: r.learning_steps as number,
+    reps: r.reps as number,
+    lapses: r.lapses as number,
+    state: r.state as number,
+    lastReview: (r.last_review as number | null) ?? null,
+  };
+}
+
+export class Repos {
+  readonly settings: SettingsRepo;
+  readonly studies: StudyRepo;
+  readonly authors: AuthorRepo;
+  readonly openings: OpeningRepo;
+  readonly cards: CardRepo;
+  constructor(readonly db: SqlDriver) {
+    this.settings = new SettingsRepo(db);
+    this.studies = new StudyRepo(db);
+    this.authors = new AuthorRepo(db);
+    this.openings = new OpeningRepo(db);
+    this.cards = new CardRepo(db);
+  }
+}

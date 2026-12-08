@@ -1,0 +1,129 @@
+import type { SqlDriver } from './driver';
+
+/** Append-only list of migrations. Never edit one that has shipped. */
+export const MIGRATIONS: string[][] = [
+  [
+    `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+
+    // Lichess studies indexed from followed/curated authors (a local cache; authors keep their rights).
+    `CREATE TABLE IF NOT EXISTS study (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      author TEXT NOT NULL,
+      source_url TEXT NOT NULL,
+      license TEXT NOT NULL DEFAULT 'author-owned',
+      updated_at INTEGER NOT NULL DEFAULT 0,
+      last_modified TEXT,
+      state TEXT NOT NULL DEFAULT 'pending',
+      chapter_count INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_study_author ON study(author)`,
+    `CREATE TABLE IF NOT EXISTS study_chapter (
+      id TEXT PRIMARY KEY,
+      study_id TEXT NOT NULL,
+      chapter_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      eco TEXT,
+      opening TEXT,
+      orientation TEXT,
+      pgn TEXT NOT NULL,
+      matched_opening_id TEXT,
+      match_via TEXT NOT NULL DEFAULT 'none',
+      plies INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_chapter_study ON study_chapter(study_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_chapter_opening ON study_chapter(matched_opening_id)`,
+
+    `CREATE TABLE IF NOT EXISTS followed_author (
+      username TEXT PRIMARY KEY,
+      origin TEXT NOT NULL,            -- 'curated' | 'user'
+      reason TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      listed_at INTEGER,
+      added_at INTEGER NOT NULL
+    )`,
+
+    // What the user trains. 'mode' keeps room for the later Play phase.
+    `CREATE TABLE IF NOT EXISTS user_opening (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      color TEXT NOT NULL,
+      catalog_opening_id TEXT,
+      source_kind TEXT NOT NULL,       -- 'study' | 'chapter' | 'pgn'
+      source_study_id TEXT,
+      source_chapter_id TEXT,
+      source_url TEXT,
+      author TEXT,
+      start_fen TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS move_node (
+      user_opening_id INTEGER NOT NULL,
+      idx INTEGER NOT NULL,
+      parent_idx INTEGER,
+      ply INTEGER NOT NULL,
+      san TEXT NOT NULL,
+      uci TEXT NOT NULL,
+      fen_before TEXT NOT NULL,
+      fen TEXT NOT NULL,
+      comment TEXT NOT NULL DEFAULT '',
+      shapes TEXT NOT NULL DEFAULT '[]',
+      is_user_move INTEGER NOT NULL,
+      PRIMARY KEY (user_opening_id, idx)
+    )`,
+    `CREATE TABLE IF NOT EXISTS review_card (
+      user_opening_id INTEGER NOT NULL,
+      node_idx INTEGER NOT NULL,
+      due INTEGER NOT NULL,
+      stability REAL NOT NULL,
+      difficulty REAL NOT NULL,
+      scheduled_days REAL NOT NULL,
+      learning_steps INTEGER NOT NULL,
+      reps INTEGER NOT NULL,
+      lapses INTEGER NOT NULL,
+      state INTEGER NOT NULL,
+      last_review INTEGER,
+      fails INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_opening_id, node_idx)
+    )`,
+    `CREATE TABLE IF NOT EXISTS review_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_opening_id INTEGER NOT NULL,
+      node_idx INTEGER NOT NULL,
+      rating TEXT NOT NULL,
+      state_before INTEGER NOT NULL,
+      due INTEGER NOT NULL,
+      stability REAL NOT NULL,
+      difficulty REAL NOT NULL,
+      scheduled_days REAL NOT NULL,
+      reviewed_at INTEGER NOT NULL,
+      duration_ms INTEGER NOT NULL,
+      wrong_attempts INTEGER NOT NULL,
+      hint_used INTEGER NOT NULL,
+      was_new INTEGER NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_log_time ON review_log(reviewed_at)`,
+    // Opening lines the user has finished reviewing in Learn mode.
+    `CREATE TABLE IF NOT EXISTS learned_line (
+      user_opening_id INTEGER NOT NULL,
+      leaf_idx INTEGER NOT NULL,
+      learned_at INTEGER NOT NULL,
+      PRIMARY KEY (user_opening_id, leaf_idx)
+    )`,
+  ],
+];
+
+export async function migrate(db: SqlDriver): Promise<void> {
+  await db.execute(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+  const rows = await db.select<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`);
+  let version = rows[0] ? Number(rows[0].value) : 0;
+  while (version < MIGRATIONS.length) {
+    for (const sql of MIGRATIONS[version]!) await db.execute(sql);
+    version++;
+    await db.execute(`INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [
+      String(version),
+    ]);
+  }
+}
