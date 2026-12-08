@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { getGroup, isUnder, pathOf, suggestColor } from '../core/catalog';
+import { PROBLEM_TEXT } from './loginText';
 import { isAuthRequired, studySearchUrl, authorUrl } from '../core/lichess';
 import type { ExplorerResult } from '../core/lichess';
 import { parseChapters } from '../core/pgn';
@@ -145,24 +146,44 @@ function ChaptersSection({ path }: { path: string[] }) {
 }
 
 function ExplorerSection({ fen }: { fen: string }) {
-  const { api, t, settings } = useApp();
-  const { data } = useAsync<{ result?: ExplorerResult; needsToken?: boolean }>(async () => {
+  const { api, t, auth, authState } = useApp();
+  const { data } = useAsync<{ result?: ExplorerResult; needsLogin?: boolean }>(async () => {
+    if (!authState.ready) return { result: undefined };
     try {
       return { result: await api.explorer(fen, 6) };
     } catch (e) {
-      return { needsToken: isAuthRequired(e) && !settings.lichessToken };
+      return { needsLogin: isAuthRequired(e) };
     }
-  }, [fen, settings.lichessToken]);
+  }, [fen, authState.ready, authState.rev]);
 
   if (!data) return null;
   if (!data.result || data.result.moves.length === 0) {
-    return data.needsToken ? (
-      <section>
-        <p className="muted small" data-testid="explorer-hint">
-          {t('explorerNeedsToken')}
+    if (!data.needsLogin) return null; // hidden quietly when it can't be loaded
+    const waiting = authState.phase === 'signing-in';
+    return (
+      <section data-testid="explorer-hint">
+        <p className="muted">{t('explorerNeedsLogin')}</p>
+        <p>
+          {waiting ? (
+            <>
+              <span className="muted small">{t('loginWaiting')}</span>{' '}
+              <button className="btn ghost" onClick={() => void auth.cancelLogin()}>
+                {t('cancel')}
+              </button>
+            </>
+          ) : (
+            <button className="btn primary" onClick={() => void auth.login()} data-testid="explorer-login">
+              {t('loginButton')}
+            </button>
+          )}
         </p>
+        {authState.problem && authState.problem !== 'invalidToken' && (
+          <p className="muted small" role="status">
+            {t(PROBLEM_TEXT[authState.problem])}
+          </p>
+        )}
       </section>
-    ) : null; // hidden quietly when it can't be loaded
+    );
   }
   const { result } = data;
   return (

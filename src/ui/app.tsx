@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { Catalog } from '../core/catalog';
+import type { AuthState, LichessAuth } from '../core/auth';
 import type { LichessApi } from '../core/lichess';
 import type { IndexProgress } from '../core/indexer';
 import type { Repos, Settings } from '../data/repositories';
@@ -13,6 +14,9 @@ export interface AppCtx {
   setSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => Promise<void>;
   t: TFunc;
   api: LichessApi;
+  /** Lichess login. `authState` re-renders on change; `auth` has the actions. */
+  auth: LichessAuth;
+  authState: AuthState;
   route: Route;
   go: (r: Route) => void;
   back: () => void;

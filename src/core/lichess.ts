@@ -7,7 +7,7 @@ export interface HttpResponse {
   text(): Promise<string>;
 }
 export interface HttpClient {
-  request(method: 'GET' | 'HEAD', url: string, headers?: Record<string, string>): Promise<HttpResponse>;
+  request(method: 'GET' | 'HEAD' | 'POST' | 'DELETE', url: string, headers?: Record<string, string>, body?: string): Promise<HttpResponse>;
 }
 
 export class LichessError extends Error {
@@ -82,7 +82,7 @@ export interface ExplorerResult {
 export class LichessApi {
   constructor(
     private readonly http: HttpClient,
-    private readonly opts: { token?: () => string | undefined } = {},
+    private readonly opts: { token?: () => string | undefined; onUnauthorized?: () => void } = {},
   ) {}
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
@@ -93,7 +93,14 @@ export class LichessApi {
   }
 
   private async fetchOk(method: 'GET' | 'HEAD', url: string, extra?: Record<string, string>): Promise<HttpResponse> {
-    const res = await this.http.request(method, url, this.headers(extra));
+    const sent = this.opts.token?.();
+    let res = await this.http.request(method, url, this.headers(extra));
+    if (res.status === 401 && sent) {
+      // The token is dead (revoked or expired): sign the user out and try once more anonymously,
+      // since most endpoints work without a login.
+      this.opts.onUnauthorized?.();
+      if (!this.opts.token?.()) res = await this.http.request(method, url, this.headers(extra));
+    }
     if (res.status === 200) return res;
     throw new LichessError(`Lichess answered ${res.status} for ${url}`, res.status);
   }
@@ -122,7 +129,7 @@ export class LichessApi {
     return res.text();
   }
 
-  /** Opening explorer (Lichess players). Needs a personal token on current Lichess. */
+  /** Opening explorer (Lichess players). Needs a logged-in user on current Lichess. */
   async explorer(fen: string, moves = 6): Promise<ExplorerResult> {
     const url = `${LICHESS_EXPLORER}/lichess?variant=standard&fen=${encodeURIComponent(fen)}&moves=${moves}&topGames=0&recentGames=0`;
     const res = await this.fetchOk('GET', url, { Accept: 'application/json' });

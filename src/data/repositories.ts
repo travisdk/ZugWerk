@@ -15,7 +15,6 @@ export interface Settings {
   language: 'en' | 'da';
   boardTheme: 'brown' | 'green' | 'blue' | 'grey';
   pieceSet: 'classic' | 'bold';
-  lichessToken: string;
   indexCurated: boolean;
 }
 
@@ -26,7 +25,6 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'en',
   boardTheme: 'green',
   pieceSet: 'classic',
-  lichessToken: '',
   indexCurated: true,
 };
 
@@ -36,6 +34,7 @@ export class SettingsRepo {
     const rows = await this.db.select<{ key: string; value: string }>(`SELECT key, value FROM settings`);
     const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
     for (const r of rows) {
+      if (!(r.key in DEFAULT_SETTINGS)) continue; // raw/legacy keys (secret fallback, old token) are not settings
       try {
         out[r.key] = JSON.parse(r.value);
       } catch {
@@ -45,10 +44,26 @@ export class SettingsRepo {
     return out as unknown as Settings;
   }
   async set<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
+    await this.setRaw(key, value);
+  }
+  /** Untyped key/value access to the same table (login metadata, secret fallback, legacy values). */
+  async getRaw(key: string): Promise<unknown> {
+    const r = (await this.db.select<{ value: string }>(`SELECT value FROM settings WHERE key = ?`, [key]))[0];
+    if (!r) return undefined;
+    try {
+      return JSON.parse(r.value);
+    } catch {
+      return undefined;
+    }
+  }
+  async setRaw(key: string, value: unknown): Promise<void> {
     await this.db.execute(
       `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       [key, JSON.stringify(value)],
     );
+  }
+  async deleteRaw(key: string): Promise<void> {
+    await this.db.execute(`DELETE FROM settings WHERE key = ?`, [key]);
   }
 }
 

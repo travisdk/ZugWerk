@@ -6,13 +6,13 @@ const USER_AGENT = 'Zugwerk/0.1 (open source chess opening trainer)';
 /** HTTP for Lichess calls: Tauri's HTTP plugin on desktop (no CORS, real User-Agent), fetch in a browser. */
 export function createHttp(): HttpClient {
   return {
-    async request(method, url, headers = {}): Promise<HttpResponse> {
+    async request(method, url, headers = {}, body): Promise<HttpResponse> {
       if (isTauri()) {
         const { fetch } = await import('@tauri-apps/plugin-http');
-        const r = await fetch(url, { method, headers: { 'User-Agent': USER_AGENT, ...headers } });
+        const r = await fetch(url, { method, body, headers: { 'User-Agent': USER_AGENT, ...headers } });
         return { status: r.status, headers: r.headers, text: () => r.text() };
       }
-      const r = await fetch(url, { method, headers });
+      const r = await fetch(url, { method, headers, body });
       return { status: r.status, headers: r.headers, text: () => r.text() };
     },
   };

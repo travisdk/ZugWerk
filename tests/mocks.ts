@@ -7,16 +7,16 @@ export function res(status: number, body = '', headers: Record<string, string> =
 }
 
 export interface MockRoute {
-  (method: string, url: string, headers: Record<string, string>): HttpResponse | undefined;
+  (method: string, url: string, headers: Record<string, string>, body?: string): HttpResponse | undefined;
 }
 
 export class MockHttp implements HttpClient {
-  calls: { method: string; url: string; headers: Record<string, string> }[] = [];
+  calls: { method: string; url: string; headers: Record<string, string>; body?: string }[] = [];
   routes: MockRoute[] = [];
-  async request(method: 'GET' | 'HEAD', url: string, headers: Record<string, string> = {}) {
-    this.calls.push({ method, url, headers });
+  async request(method: 'GET' | 'HEAD' | 'POST' | 'DELETE', url: string, headers: Record<string, string> = {}, body?: string) {
+    this.calls.push({ method, url, headers, body });
     for (const r of this.routes) {
-      const out = r(method, url, headers);
+      const out = r(method, url, headers, body);
       if (out) return out;
     }
     return res(404);

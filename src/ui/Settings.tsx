@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PROBLEM_TEXT } from './loginText';
 import { authorUrl } from '../core/lichess';
 import { languages } from '../i18n';
 import type { Lang } from '../i18n';
@@ -113,25 +114,7 @@ export function SettingsPage() {
           </label>
         </section>
 
-        <section className="panel">
-          <h2>{t('lichess')}</h2>
-          <label className="field-row stack">
-            <span>
-              {t('token')}
-              <small className="muted block">{t('tokenHint')}</small>
-            </span>
-            <input
-              type="password"
-              value={settings.lichessToken}
-              onChange={(e) => void setSetting('lichessToken', e.target.value.trim())}
-              placeholder="lip_…"
-              autoComplete="off"
-              spellCheck={false}
-              data-testid="token"
-            />
-          </label>
-          <ExternalLink href="https://lichess.org/account/oauth/token">{t('tokenCreate')}</ExternalLink>
-        </section>
+        <LichessSection />
 
         <section className="panel" data-testid="authors">
           <h2>{t('authors')}</h2>
@@ -210,5 +193,74 @@ export function SettingsPage() {
         </section>
       </div>
     </Page>
+  );
+}
+
+function LichessSection() {
+  const { t, auth, authState } = useApp();
+  const [token, setToken] = useState('');
+  const waiting = authState.phase === 'signing-in';
+  const signedIn = authState.phase === 'in';
+  return (
+    <section className="panel" data-testid="lichess-section">
+      <h2>{t('lichess')}</h2>
+      {signedIn ? (
+        <p data-testid="login-status">
+          {authState.username ? t('signedInAs', { name: authState.username }) : t('signedIn')}{' '}
+          <button className="btn" onClick={() => void auth.logout()} data-testid="logout">
+            {t('logout')}
+          </button>
+        </p>
+      ) : (
+        <p>
+          {waiting ? (
+            <>
+              <span className="muted" data-testid="login-waiting">
+                {t('loginWaiting')}
+              </span>{' '}
+              <button className="btn ghost" onClick={() => void auth.cancelLogin()}>
+                {t('cancel')}
+              </button>
+            </>
+          ) : (
+            <button className="btn primary" onClick={() => void auth.login()} data-testid="login">
+              {t('loginButton')}
+            </button>
+          )}
+        </p>
+      )}
+      {authState.problem && (
+        <p className="muted small" role="status" data-testid="login-problem">
+          {t(PROBLEM_TEXT[authState.problem])}
+        </p>
+      )}
+      <p className="muted small">{t('loginBenefits')}</p>
+      <p className="muted small">{t('loginPrivacy')}</p>
+      {!authState.secure && (
+        <p className="muted small" data-testid="keychain-note">
+          {t('keychainMissing')}
+        </p>
+      )}
+      <details className="advanced">
+        <summary>{t('advanced')}</summary>
+        <label className="field-row stack">
+          <span>
+            {t('token')}
+            <small className="muted block">{t('tokenHint')}</small>
+          </span>
+          <input
+            type="password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            onBlur={() => token.trim() && void auth.setManualToken(token).then(() => setToken(''))}
+            placeholder="lip_…"
+            autoComplete="off"
+            spellCheck={false}
+            data-testid="token"
+          />
+        </label>
+        <ExternalLink href="https://lichess.org/account/oauth/token">{t('tokenCreate')}</ExternalLink>
+      </details>
+    </section>
   );
 }

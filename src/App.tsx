@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { APP_NAME, CURATED_AUTHORS_URL } from './core/config';
 import { loadCuratedAuthors } from './core/authors';
 import type { Catalog } from './core/catalog';
 import { Indexer } from './core/indexer';
 import type { IndexProgress } from './core/indexer';
 import { LichessApi } from './core/lichess';
+import { createAuth } from './data/authEnv';
 import { createHttp } from './data/http';
 import { Repos } from './data/repositories';
 import type { Settings } from './data/repositories';
@@ -20,6 +21,8 @@ import { setSoundEnabled } from './ui/sound';
 interface TestConfig {
   startDelayMs?: number;
   indexerDelayMs?: number;
+  /** Pretend the browser sign-in succeeded (no real Lichess in tests). */
+  fakeLogin?: boolean;
 }
 const testConfig = (): TestConfig | undefined => (window as unknown as { __ZUGWERK_TEST__?: TestConfig }).__ZUGWERK_TEST__;
 
@@ -32,7 +35,10 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
   const http = useMemo(() => createHttp(), []);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const api = useMemo(() => new LichessApi(http, { token: () => settingsRef.current.lichessToken || undefined }), [http]);
+  const auth = useMemo(() => createAuth(repos, http, () => settingsRef.current.language, !!testConfig()?.fakeLogin), [repos, http]);
+  const authState = useSyncExternalStore(auth.subscribe, () => auth.state);
+  useEffect(() => void auth.init(), [auth]);
+  const api = useMemo(() => new LichessApi(http, { token: () => auth.token, onUnauthorized: () => void auth.handleUnauthorized() }), [http, auth]);
 
   const route = stack.at(-1)!;
   const go = useCallback((r: Route) => {
@@ -92,7 +98,7 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
     };
   }, [api, catalog, http, repos, reindexKey, settings.indexCurated]);
 
-  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, route, go, back, version, bump, indexing, reindex };
+  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, auth, authState, route, go, back, version, bump, indexing, reindex };
   const nav = (name: Route['name'], label: string, extra?: string) => (
     <button className={`nav-item ${route.name === name ? 'active' : ''}`} onClick={() => go({ name } as Route)} data-testid={`nav-${name}`}>
       {label}
