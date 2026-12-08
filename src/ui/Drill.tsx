@@ -137,6 +137,7 @@ function DrillBody({ loaded }: { loaded: Loaded }) {
         setPath((p) => [...p, played.fen]);
         setArrow(undefined);
         setFeedback({ kind: 'ok', text: t('correct') });
+        setPhase('auto'); // lock the board right away so no move can slip in before the next step is computed
         setTick((x) => x + 1);
       } else {
         sounds.wrong();

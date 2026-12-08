@@ -88,7 +88,8 @@ test('add a pasted PGN, learn it, then drill it with a right and a wrong answer'
   await page.keyboard.press('Enter'); // "play it for me"
 
   const sequence = ['Nf3', 'Bc4', 'c3', 'd4', 'Ng5', 'exd5'];
-  for (const san of sequence) {
+  for (const [i, san] of sequence.entries()) {
+    await expect(page.getByTestId('drill-progress')).toHaveText(`${i + 1} of 7`, { timeout: 15_000 });
     await expect(page.getByTestId('drill-prompt')).toHaveAttribute('data-phase', 'ask', { timeout: 15_000 });
     const [from, to] = SAN_SQUARES[san]!;
     await playMove(page, board, from, to);
@@ -139,7 +140,7 @@ test('problem children list and review in Learn', async ({ page }) => {
   await page.getByTestId('add-input').fill(SIMPLE_WHITE_PGN);
   await page.getByTestId('add-confirm').click();
   await expect(page.getByTestId('learn-board')).toBeVisible();
-  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('line-done')).toBeVisible();
   await page.getByTestId('nav-home').click();
   await page.evaluate(async () => {
