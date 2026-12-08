@@ -65,4 +65,5 @@ export interface ChapterMeta {
   chapterId?: string;
   studyId?: string;
   annotator?: string;
+  studyName?: string;
 }

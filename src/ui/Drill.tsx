@@ -1,0 +1,286 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { playBoardMove, sanToSquares } from '../core/chessutil';
+import { DrillSession, planDrill } from '../core/drill';
+import type { DrillOpening, SessionSummary } from '../core/drill';
+import { useApp } from './app';
+import { Board } from './Board';
+import { Page, ProgressBar, YouAreIn } from './components';
+import { useAsync, useKeys } from './hooks';
+import { setSoundEnabled, sounds } from './sound';
+
+const AUTO_MOVE_MS = 260;
+
+type Phase = 'auto' | 'ask' | 'revealed' | 'done';
+
+interface Loaded {
+  session: DrillSession;
+  openings: Map<number, DrillOpening>;
+}
+
+export function DrillPage({ ids }: { ids?: number[] }) {
+  const { repos, settings, go } = useApp();
+  const { data } = useAsync<Loaded | undefined>(async () => {
+    const now = Date.now();
+    const rows = await repos.openings.list();
+    const pool = ids ? rows.filter((r) => ids.includes(r.id)) : rows;
+    const trees = new Map<number, NonNullable<Awaited<ReturnType<typeof repos.openings.getTree>>>>();
+    for (const r of pool) {
+      const tree = await repos.openings.getTree(r.id, r.color);
+      if (tree) trees.set(r.id, tree);
+    }
+    const openings = await repos.cards.loadAll(pool, trees);
+    const plan = planDrill(openings, { now, newPerDay: settings.newPerDay, newDoneToday: await repos.cards.newStartedToday(now) });
+    return { session: new DrillSession(plan, new Map(openings.map((o) => [o.id, o])), settings.retention), openings: new Map(openings.map((o) => [o.id, o])) };
+  }, []);
+
+  if (!data) return <main className="page" />;
+  if (data.session.plan.items.length === 0) return <NothingToDo onHome={() => go({ name: 'home' })} />;
+  return <DrillBody loaded={data} />;
+}
+
+function NothingToDo({ onHome }: { onHome: () => void }) {
+  const { t } = useApp();
+  return (
+    <Page title={t('nothingDueTitle')}>
+      <div className="panel narrow">
+        <p className="lead">{t('nothingDue')}</p>
+        <button className="btn primary huge" onClick={onHome}>
+          {t('backHome')}
+        </button>
+      </div>
+    </Page>
+  );
+}
+
+function DrillBody({ loaded }: { loaded: Loaded }) {
+  const { session, openings } = loaded;
+  const { repos, t, go, bump, settings } = useApp();
+  const [tick, setTick] = useState(0);
+  const [phase, setPhase] = useState<Phase>('auto');
+  const [fen, setFen] = useState(() => openings.get(session.plan.items[0]!.openingId)!.tree.startFen);
+  const [lastMove, setLastMove] = useState<[string, string] | undefined>();
+  const [path, setPath] = useState<string[]>([]);
+  const [nonce, setNonce] = useState(0);
+  const [arrow, setArrow] = useState<{ orig: string; dest: string } | undefined>();
+  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'bad' | 'info'; text: string } | undefined>();
+  const [comment, setComment] = useState('');
+  const [orientation, setOrientation] = useState<'white' | 'black'>(openings.get(session.plan.items[0]!.openingId)!.color);
+  const [openingName, setOpeningName] = useState('');
+  const [summary, setSummary] = useState<SessionSummary | undefined>();
+  const shownAt = useRef(0);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const alive = useRef(true);
+  useEffect(() => () => void (alive.current = false), []);
+  setSoundEnabled(settings.sound);
+
+  // Drive the session: play automatic moves, stop at questions.
+  useEffect(() => {
+    const s = session.current();
+    if (s.kind === 'done') {
+      setPhase('done');
+      const sum = session.summary();
+      setSummary(sum);
+      if (sum.total > 0) sounds.done();
+      void saveQueue.current.then(() => bump());
+      return;
+    }
+    const o = openings.get(s.openingId)!;
+    if (session.atLineStart) {
+      setFen(o.tree.startFen);
+      setPath([o.tree.startFen]);
+      setLastMove(undefined);
+      setOrientation(o.color);
+      setOpeningName(o.name);
+      setComment('');
+      setFeedback(undefined);
+    }
+    if (s.kind === 'auto') {
+      setPhase('auto');
+      const timer = setTimeout(() => {
+        (s.node.san.includes('x') ? sounds.capture : sounds.move)();
+        setFen(s.node.fen);
+        setLastMove([s.node.uci.slice(0, 2), s.node.uci.slice(2, 4)]);
+        setPath((p) => [...p, s.node.fen]);
+        session.advanceAuto();
+        setTick((x) => x + 1);
+      }, AUTO_MOVE_MS);
+      return () => clearTimeout(timer);
+    }
+    setFen(s.node.fenBefore);
+    setArrow(undefined);
+    setFeedback(undefined);
+    setPhase(s.revealed ? 'revealed' : 'ask');
+    shownAt.current = performance.now();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
+
+  const handleMove = useCallback(
+    (orig: string, dest: string) => {
+      const s = session.current();
+      if (s.kind !== 'ask') return;
+      const played = playBoardMove(s.node.fenBefore, orig, dest);
+      if (!played) {
+        setNonce((n) => n + 1);
+        return;
+      }
+      const elapsed = performance.now() - shownAt.current;
+      const out = session.answer(played.san, elapsed, Date.now());
+      if (out.record) {
+        const rec = out.record;
+        saveQueue.current = saveQueue.current.then(() => repos.cards.saveReview(rec)).catch(() => undefined);
+      }
+      setComment(s.node.comment);
+      if (out.correct) {
+        (played.san.includes('x') ? sounds.capture : sounds.correct)();
+        setFen(played.fen);
+        setLastMove([orig, dest]);
+        setPath((p) => [...p, played.fen]);
+        setArrow(undefined);
+        setFeedback({ kind: 'ok', text: t('correct') });
+        setTick((x) => x + 1);
+      } else {
+        sounds.wrong();
+        setNonce((n) => n + 1);
+        setFen(s.node.fenBefore);
+        const sq = sanToSquares(s.node.fenBefore, out.expected);
+        if (sq) setArrow(sq);
+        setFeedback({ kind: 'bad', text: t('notQuite', { move: out.expected }) });
+        setPhase('revealed');
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const hint = useCallback(() => {
+    const s = session.current();
+    if (s.kind !== 'ask' || s.revealed) return;
+    session.useHint();
+    const sq = sanToSquares(s.node.fenBefore, s.node.san);
+    if (sq) setArrow(sq);
+    setFeedback({ kind: 'info', text: t('hintUsed') });
+  }, [session, t]);
+
+  /** After a miss: let the app play the revealed move so the learner can keep going. */
+  const showMe = useCallback(() => {
+    const s = session.current();
+    if (s.kind !== 'ask' || !s.revealed) return;
+    const sq = sanToSquares(s.node.fenBefore, s.node.san);
+    if (sq) handleMove(sq.orig, sq.dest);
+  }, [session, handleMove]);
+
+  const quit = useCallback(() => {
+    bump();
+    go({ name: 'home' });
+  }, [bump, go]);
+
+  useKeys(
+    {
+      h: hint,
+      Enter: () => (phase === 'revealed' ? showMe() : phase === 'done' ? quit() : undefined),
+      ' ': () => (phase === 'revealed' ? showMe() : phase === 'done' ? quit() : undefined),
+      Escape: quit,
+    },
+    [hint, showMe, quit, phase],
+  );
+
+  const progress = session.progress;
+  const interactive = useMemo(
+    () => (phase === 'ask' || phase === 'revealed' ? { color: orientation, onMove: (orig: string, dest: string) => handleMove(orig, dest) } : null),
+    [phase, orientation, handleMove],
+  );
+
+  if (phase === 'done' && summary) {
+    return <Summary summary={summary} openings={openings} onHome={quit} />;
+  }
+
+  return (
+    <Page
+      title={openingName}
+      subtitle={
+        <span data-testid="drill-progress">
+          {t('progressOf', { a: progress.done, b: progress.total })}
+        </span>
+      }
+      actions={
+        <button className="btn ghost" onClick={quit} data-testid="drill-quit">
+          {t('stop')} <kbd>Esc</kbd>
+        </button>
+      }
+    >
+      <div className="two-col drill">
+        <div className="col-board">
+          <div className={`board-frame ${feedback?.kind ?? ''}`}>
+            <Board fen={fen} orientation={orientation} lastMove={lastMove} arrow={arrow} interactive={interactive} nonce={nonce} testId="drill-board" />
+          </div>
+          <YouAreIn fens={path} />
+          <ProgressBar value={progress.total ? progress.done / progress.total : 0} label={t('progress')} />
+        </div>
+        <div className="col-side">
+          <div className="prompt" data-testid="drill-prompt" data-phase={phase}>
+            {phase === 'ask' && <div className="lead">{t('yourTurn')}</div>}
+            {phase === 'auto' && <div className="lead muted">{t('playingLine')}</div>}
+            {feedback && (
+              <div className={`feedback ${feedback.kind}`} role="status" data-testid="feedback">
+                {feedback.text}
+              </div>
+            )}
+            {comment && phase !== 'ask' && <div className="comment-card compact" data-testid="drill-comment">{comment}</div>}
+          </div>
+          <div className="shortcuts">
+            <button className="btn" onClick={hint} disabled={phase !== 'ask'} data-testid="hint">
+              {t('hint')} <kbd>H</kbd>
+            </button>
+            <button className="btn" onClick={showMe} disabled={phase !== 'revealed'} data-testid="show-me">
+              {t('showMe')} <kbd>Enter</kbd>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+function Summary({ summary, openings, onHome }: { summary: SessionSummary; openings: Map<number, DrillOpening>; onHome: () => void }) {
+  const { t, go } = useApp();
+  const pct = summary.total ? Math.round((summary.correct / summary.total) * 100) : 0;
+  return (
+    <Page title={t('summaryTitle')}>
+      <div className="panel narrow" data-testid="summary">
+        <div className="big-number">{pct}%</div>
+        <p className="lead">{t('summaryLine', { a: summary.correct, b: summary.total })}</p>
+        <div className="rating-row">
+          {(['easy', 'good', 'hard', 'again'] as const).map((r) => (
+            <div key={r} className={`rating ${r}`}>
+              <strong>{summary.byRating[r]}</strong> <span>{t(r)}</span>
+            </div>
+          ))}
+        </div>
+        {summary.failedNodes.length > 0 && (
+          <>
+            <h3>{t('missed')}</h3>
+            <ul className="missed">
+              {summary.failedNodes.map((f) => {
+                const o = openings.get(f.openingId)!;
+                const n = o.tree.nodes[f.nodeId]!;
+                return (
+                  <li key={`${f.openingId}-${f.nodeId}`}>
+                    <span>
+                      {o.name}: <strong>{n.san}</strong>
+                    </span>
+                    <button className="link-button" onClick={() => go({ name: 'learn', id: f.openingId, focusNode: f.nodeId })}>
+                      {t('reviewInLearn')}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+        <button className="btn primary huge" onClick={onHome} data-testid="summary-done">
+          {t('done')} <kbd>Enter</kbd>
+        </button>
+      </div>
+    </Page>
+  );
+}

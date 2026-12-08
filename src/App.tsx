@@ -1,0 +1,119 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { APP_NAME, CURATED_AUTHORS_URL } from './core/config';
+import { loadCuratedAuthors } from './core/authors';
+import type { Catalog } from './core/catalog';
+import { Indexer } from './core/indexer';
+import type { IndexProgress } from './core/indexer';
+import { LichessApi } from './core/lichess';
+import { createHttp } from './data/http';
+import { Repos } from './data/repositories';
+import type { Settings } from './data/repositories';
+import bundledAuthors from './data/curated-authors.json';
+import { makeT } from './i18n';
+import { Screen } from './ui/pages';
+import { AppContext } from './ui/app';
+import type { AppCtx } from './ui/app';
+import type { Route } from './ui/routes';
+import { setSoundEnabled } from './ui/sound';
+
+export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalog; initial: Settings }) {
+  const [settings, setSettings] = useState(initial);
+  const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
+  const [version, setVersion] = useState(0);
+  const [indexing, setIndexing] = useState<IndexProgress | null>(null);
+  const [reindexKey, setReindexKey] = useState(0);
+  const http = useMemo(() => createHttp(), []);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const api = useMemo(() => new LichessApi(http, { token: () => settingsRef.current.lichessToken || undefined }), [http]);
+
+  const route = stack.at(-1)!;
+  const go = useCallback((r: Route) => {
+    setStack((s) => (r.name === 'home' ? [r] : [...s, r]));
+    window.scrollTo?.(0, 0);
+  }, []);
+  const back = useCallback(() => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)), []);
+  const bump = useCallback(() => setVersion((v) => v + 1), []);
+  const reindex = useCallback(() => setReindexKey((k) => k + 1), []);
+
+  const setSetting = useCallback(
+    async <K extends keyof Settings>(key: K, value: Settings[K]) => {
+      setSettings((s) => ({ ...s, [key]: value }));
+      await repos.settings.set(key, value);
+    },
+    [repos],
+  );
+
+  const t = useMemo(() => makeT(settings.language), [settings.language]);
+  setSoundEnabled(settings.sound);
+
+  useEffect(() => {
+    document.documentElement.lang = settings.language;
+    document.title = APP_NAME;
+  }, [settings.language]);
+
+  // Background indexing: never blocks, resumes where it left off, stops when the app closes.
+  useEffect(() => {
+    const signal = { aborted: false };
+    const timer = setTimeout(async () => {
+      try {
+        const list = await loadCuratedAuthors(http, CURATED_AUTHORS_URL, bundledAuthors as never);
+        await repos.authors.syncCurated(list.authors, Date.now());
+        const names = await repos.authors.enabledUsernames(settingsRef.current.indexCurated);
+        if (signal.aborted || names.length === 0) return;
+        const indexer = new Indexer(api, repos.studies, catalog, { signal, onProgress: (p) => !signal.aborted && setIndexing(p) });
+        await indexer.runAll(names);
+      } catch {
+        /* offline: try again next start */
+      } finally {
+        if (!signal.aborted) {
+          setIndexing(null);
+          setVersion((v) => v + 1);
+        }
+      }
+    }, reindexKey === 0 ? 3000 : 200);
+    return () => {
+      signal.aborted = true;
+      clearTimeout(timer);
+    };
+  }, [api, catalog, http, repos, reindexKey, settings.indexCurated]);
+
+  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, route, go, back, version, bump, indexing, reindex };
+  const nav = (name: Route['name'], label: string, extra?: string) => (
+    <button className={`nav-item ${route.name === name ? 'active' : ''}`} onClick={() => go({ name } as Route)} data-testid={`nav-${name}`}>
+      {label}
+      {extra}
+    </button>
+  );
+
+  return (
+    <AppContext.Provider value={ctx}>
+      <div className={`app theme-${settings.boardTheme} pieces-${settings.pieceSet}`}>
+        <header className="topbar">
+          <button className="brand" onClick={() => go({ name: 'home' })} aria-label={APP_NAME}>
+            <span className="logo">♞</span> {APP_NAME}
+          </button>
+          <nav>
+            {nav('home', t('navHome'))}
+            {nav('add', t('navAdd'))}
+            {nav('problems', t('navProblems'))}
+            {nav('settings', t('navSettings'))}
+          </nav>
+          {stack.length > 1 && (
+            <button className="btn ghost back" onClick={back} data-testid="back">
+              ← {t('back')}
+            </button>
+          )}
+        </header>
+        <Screen route={route} />
+        <footer className="statusbar" aria-live="polite">
+          {indexing && indexing.total > 0 && (
+            <span className="indexing" data-testid="indexing">
+              <span className="spinner" aria-hidden /> {t('indexing', { a: indexing.done, b: indexing.total, author: indexing.author })}
+            </span>
+          )}
+        </footer>
+      </div>
+    </AppContext.Provider>
+  );
+}

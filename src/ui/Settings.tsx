@@ -1,0 +1,214 @@
+import { useState } from 'react';
+import { authorUrl } from '../core/lichess';
+import { languages } from '../i18n';
+import type { Lang } from '../i18n';
+import type { Settings } from '../data/repositories';
+import { useApp } from './app';
+import { ExternalLink, Page } from './components';
+import { useAsync } from './hooks';
+
+const THEMES: Settings['boardTheme'][] = ['green', 'brown', 'blue', 'grey'];
+
+export function SettingsPage() {
+  const { settings, setSetting, t, repos, reindex, version, bump } = useApp();
+  const [newAuthor, setNewAuthor] = useState('');
+  const [authorError, setAuthorError] = useState('');
+  const { data } = useAsync(async () => {
+    const authors = await repos.authors.list();
+    const counts = new Map<string, number>();
+    for (const a of authors) counts.set(a.username, await repos.studies.authorStudyCount(a.username));
+    return { authors, counts, progress: await repos.studies.progress() };
+  }, [version]);
+
+  const curated = data?.authors.filter((a) => a.origin === 'curated') ?? [];
+  const mine = data?.authors.filter((a) => a.origin === 'user') ?? [];
+
+  async function addAuthor() {
+    const name = newAuthor.trim().replace(/^@/, '');
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,28}$/.test(name)) {
+      setAuthorError(t('badUsername'));
+      return;
+    }
+    setAuthorError('');
+    await repos.authors.follow(name, Date.now());
+    setNewAuthor('');
+    bump();
+    reindex();
+  }
+
+  return (
+    <Page title={t('settingsTitle')}>
+      <div className="settings">
+        <section className="panel">
+          <h2>{t('appearance')}</h2>
+          <div className="field-row">
+            <span>{t('boardTheme')}</span>
+            <div className="swatches" role="radiogroup" aria-label={t('boardTheme')}>
+              {THEMES.map((th) => (
+                <button
+                  key={th}
+                  role="radio"
+                  aria-checked={settings.boardTheme === th}
+                  className={`swatch theme-${th} ${settings.boardTheme === th ? 'on' : ''}`}
+                  onClick={() => void setSetting('boardTheme', th)}
+                  title={t(`theme_${th}` as 'theme_green')}
+                  data-testid={`theme-${th}`}
+                />
+              ))}
+            </div>
+          </div>
+          <label className="field-row">
+            <span>{t('pieceSet')}</span>
+            <select value={settings.pieceSet} onChange={(e) => void setSetting('pieceSet', e.target.value as Settings['pieceSet'])}>
+              <option value="classic">{t('pieces_classic')}</option>
+              <option value="bold">{t('pieces_bold')}</option>
+            </select>
+          </label>
+          <label className="field-row">
+            <span>{t('sound')}</span>
+            <input type="checkbox" checked={settings.sound} onChange={(e) => void setSetting('sound', e.target.checked)} data-testid="sound-toggle" />
+          </label>
+          <label className="field-row">
+            <span>{t('language')}</span>
+            <select value={settings.language} onChange={(e) => void setSetting('language', e.target.value as Lang)} data-testid="language">
+              {languages.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
+
+        <section className="panel">
+          <h2>{t('learning')}</h2>
+          <label className="field-row">
+            <span>
+              {t('newPerDay')}
+              <small className="muted block">{t('newPerDayHint')}</small>
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={200}
+              value={settings.newPerDay}
+              onChange={(e) => void setSetting('newPerDay', Math.max(0, Math.min(200, Number(e.target.value) || 0)))}
+              data-testid="new-per-day"
+            />
+          </label>
+          <label className="field-row">
+            <span>
+              {t('retention')}: <strong>{Math.round(settings.retention * 100)}%</strong>
+              <small className="muted block">{t('retentionHint')}</small>
+            </span>
+            <input
+              type="range"
+              min={0.7}
+              max={0.97}
+              step={0.01}
+              value={settings.retention}
+              onChange={(e) => void setSetting('retention', Number(e.target.value))}
+              data-testid="retention"
+            />
+          </label>
+        </section>
+
+        <section className="panel">
+          <h2>{t('lichess')}</h2>
+          <label className="field-row stack">
+            <span>
+              {t('token')}
+              <small className="muted block">{t('tokenHint')}</small>
+            </span>
+            <input
+              type="password"
+              value={settings.lichessToken}
+              onChange={(e) => void setSetting('lichessToken', e.target.value.trim())}
+              placeholder="lip_…"
+              autoComplete="off"
+              spellCheck={false}
+              data-testid="token"
+            />
+          </label>
+          <ExternalLink href="https://lichess.org/account/oauth/token">{t('tokenCreate')}</ExternalLink>
+        </section>
+
+        <section className="panel" data-testid="authors">
+          <h2>{t('authors')}</h2>
+          <p className="muted">{t('authorsHint')}</p>
+          <label className="field-row">
+            <span>{t('indexCurated')}</span>
+            <input type="checkbox" checked={settings.indexCurated} onChange={(e) => void setSetting('indexCurated', e.target.checked)} />
+          </label>
+          {data && data.progress.total > 0 && (
+            <p className="muted small">{t('indexedStatus', { a: data.progress.ready, b: data.progress.total })}</p>
+          )}
+
+          <h3>{t('followedByYou')}</h3>
+          {mine.length === 0 && <p className="muted">{t('noFollowed')}</p>}
+          <ul className="author-list">
+            {mine.map((a) => (
+              <li key={a.username}>
+                <span>
+                  <ExternalLink href={authorUrl(a.username)}>{a.username}</ExternalLink>{' '}
+                  <span className="muted small">{t('studiesCount', { n: data?.counts.get(a.username) ?? 0 })}</span>
+                </span>
+                <button
+                  className="btn ghost"
+                  onClick={async () => {
+                    await repos.authors.remove(a.username);
+                    await repos.studies.removeAuthorStudies(a.username);
+                    bump();
+                  }}
+                >
+                  {t('unfollow')}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="row">
+            <input value={newAuthor} onChange={(e) => setNewAuthor(e.target.value)} placeholder={t('usernamePlaceholder')} onKeyDown={(e) => e.key === 'Enter' && void addAuthor()} data-testid="follow-input" />
+            <button className="btn" onClick={() => void addAuthor()}>
+              {t('follow')}
+            </button>
+          </div>
+          {authorError && <p className="error">{authorError}</p>}
+
+          <h3>{t('suggestedAuthors')}</h3>
+          <ul className="author-list">
+            {curated.map((a) => (
+              <li key={a.username}>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={a.enabled}
+                    onChange={async (e) => {
+                      await repos.authors.setEnabled(a.username, e.target.checked);
+                      bump();
+                      if (e.target.checked) reindex();
+                    }}
+                  />
+                  <span>
+                    <ExternalLink href={authorUrl(a.username)}>{a.username}</ExternalLink>{' '}
+                    <span className="muted small">{t('studiesCount', { n: data?.counts.get(a.username) ?? 0 })}</span>
+                    {a.reason && <small className="muted block">{a.reason}</small>}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="panel about">
+          <h2>{t('about')}</h2>
+          <p>{t('aboutLicense')}</p>
+          <p>
+            {t('creditOpenings')}{' '}
+            <ExternalLink href="https://github.com/lichess-org/chess-openings">lichess-org/chess-openings</ExternalLink> (CC0-1.0).
+          </p>
+          <p>{t('creditStudies')}</p>
+        </section>
+      </div>
+    </Page>
+  );
+}

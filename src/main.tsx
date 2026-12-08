@@ -1,0 +1,42 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import 'chessground/assets/chessground.base.css';
+import 'chessground/assets/chessground.brown.css';
+import 'chessground/assets/chessground.cburnett.css';
+import './styles.css';
+import { App } from './App';
+import { APP_NAME } from './core/config';
+import { buildCatalog, parseTsv } from './core/catalog';
+import { openDriver } from './data/drivers';
+import { Repos } from './data/repositories';
+import { migrate } from './data/schema';
+import a from './assets/openings/a.tsv?raw';
+import b from './assets/openings/b.tsv?raw';
+import c from './assets/openings/c.tsv?raw';
+import d from './assets/openings/d.tsv?raw';
+import e from './assets/openings/e.tsv?raw';
+
+const root = createRoot(document.getElementById('root')!);
+root.render(
+  <div className="splash">
+    <span className="logo">♞</span> {APP_NAME}
+  </div>,
+);
+
+async function boot() {
+  const db = await openDriver();
+  await migrate(db);
+  const repos = new Repos(db);
+  const settings = await repos.settings.load();
+  const catalog = buildCatalog([a, b, c, d, e].flatMap(parseTsv));
+  root.render(
+    <StrictMode>
+      <App repos={repos} catalog={catalog} initial={settings} />
+    </StrictMode>,
+  );
+}
+
+boot().catch((err) => {
+  console.error(err);
+  root.render(<pre className="fatal">{String(err instanceof Error ? err.stack : err)}</pre>);
+});

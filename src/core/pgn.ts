@@ -50,6 +50,7 @@ function metaFrom(headers: Map<string, string>): ChapterMeta {
     studyId: m?.[1],
     chapterId: m?.[2],
     annotator,
+    studyName: headers.get('StudyName') || undefined,
   };
 }
 
