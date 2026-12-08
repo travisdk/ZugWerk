@@ -1,6 +1,8 @@
 import { parse } from 'node-html-parser';
 import type { HTMLElement } from 'node-html-parser';
 
+import { splitSentences } from '../../src/core/sentences.ts';
+
 export const MAX_TEXT = 1200;
 export const MIN_TEXT = 150;
 
@@ -21,21 +23,7 @@ function textOf(el: HTMLElement): string {
 }
 
 /** Split at sentence ends, but not at move numbers ("4. Nxd4") or abbreviations like "vs." / "e.g.". */
-export function splitSentences(p: string): string[] {
-  const out: string[] = [];
-  let start = 0;
-  const re = /[.!?]+["')\]”]*\s+(?=[A-Z"“(•])/g;
-  for (let m = re.exec(p); m; m = re.exec(p)) {
-    const before = p.slice(start, m.index + 1);
-    const lastWord = /(\S+)$/.exec(p.slice(0, m.index + 1))?.[1] ?? '';
-    if (/^\d+\.{1,3}$/.test(lastWord) || /^(vs|e\.g|i\.e|etc|cf|no|approx)\.$/i.test(lastWord)) continue;
-    out.push(before.trim());
-    start = m.index + m[0].length;
-  }
-  const rest = p.slice(start).trim();
-  if (rest) out.push(rest);
-  return out;
-}
+export { splitSentences };
 
 /** Cut a text at a sentence end so that it is at most `max` characters. */
 export function shorten(paragraphs: string[], max = MAX_TEXT): string {
