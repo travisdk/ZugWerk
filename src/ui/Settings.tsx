@@ -99,6 +99,20 @@ export function SettingsPage() {
           </label>
           <label className="field-row">
             <span>
+              {t('tacticsPerDay')}
+              <small className="muted block">{t('tacticsPerDayHint')}</small>
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              value={settings.tacticsPerDay}
+              onChange={(e) => void setSetting('tacticsPerDay', Math.max(0, Math.min(50, Number(e.target.value) || 0)))}
+              data-testid="tactics-per-day"
+            />
+          </label>
+          <label className="field-row">
+            <span>
               {t('retention')}: <strong>{Math.round(settings.retention * 100)}%</strong>
               <small className="muted block">{t('retentionHint')}</small>
             </span>
@@ -190,6 +204,15 @@ export function SettingsPage() {
             <ExternalLink href="https://github.com/lichess-org/chess-openings">lichess-org/chess-openings</ExternalLink> (CC0-1.0).
           </p>
           <p>{t('creditStudies')}</p>
+          <p data-testid="credit-wikibooks">
+            {t('creditWikibooks')}{' '}
+            <ExternalLink href="https://en.wikibooks.org/wiki/Chess_Opening_Theory">en.wikibooks.org/wiki/Chess_Opening_Theory</ExternalLink>
+            {' · '}
+            <ExternalLink href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</ExternalLink>
+          </p>
+          <p data-testid="credit-puzzles">
+            {t('creditPuzzles')} <ExternalLink href="https://database.lichess.org/#puzzles">database.lichess.org</ExternalLink>
+          </p>
         </section>
       </div>
     </Page>

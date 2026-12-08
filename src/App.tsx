@@ -136,6 +136,7 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
           </button>
           <nav>
             {nav('home', t('navHome'))}
+            {nav('repertoire', t('navRepertoire'))}
             {nav('add', t('navAdd'))}
             {nav('problems', t('navProblems'))}
             {nav('settings', t('navSettings'))}

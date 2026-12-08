@@ -31,6 +31,11 @@ export function prepareCandidates(catalog: Catalog, chapters: ParsedChapter[]): 
   });
 }
 
+/** The user chose the colour: every chapter is learned from that side, whatever the study's orientation. */
+export function forceColor(cands: ImportCandidate[], color: Color): ImportCandidate[] {
+  return cands.map((c) => ({ ...c, color }));
+}
+
 export interface ImportSource {
   kind: 'study' | 'chapter' | 'pgn';
   studyId?: string;

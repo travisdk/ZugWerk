@@ -5,6 +5,8 @@ import { Home } from './Home';
 import { LearnPage } from './Learn';
 import { OpeningPage } from './OpeningPage';
 import { ProblemsPage } from './Problems';
+import { RepertoirePage } from './Repertoire';
+import { TacticsPage } from './Tactics';
 import type { Route } from './routes';
 import { SettingsPage } from './Settings';
 
@@ -12,7 +14,11 @@ import { SettingsPage } from './Settings';
 export function Screen({ route }: { route: Route }) {
   switch (route.name) {
     case 'home':
-      return <Home />;
+      return <Home key={route.color ?? 'all'} />;
+    case 'repertoire':
+      return <RepertoirePage />;
+    case 'tactics':
+      return <TacticsPage key={`${route.openingId ?? ''}|${route.path?.join('|') ?? ''}|${route.color ?? ''}`} route={route} />;
     case 'group':
       return <GroupPage key={route.path.join('|')} path={route.path} />;
     case 'opening':

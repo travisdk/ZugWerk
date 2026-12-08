@@ -2,7 +2,7 @@ import { Chessground } from 'chessground';
 import type { Api } from 'chessground/api';
 import type { Key } from 'chessground/types';
 import type { DrawShape } from 'chessground/draw';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { destsOf, turnOf } from '../core/chessutil';
 import type { Shape } from '../core/types';
 
@@ -31,6 +31,7 @@ const BRUSH: Record<string, string> = { green: 'green', red: 'red', yellow: 'yel
 export function Board({ fen, orientation, lastMove, shapes, arrow, interactive, animate = true, className, mini, testId, nonce }: BoardProps) {
   const host = useRef<HTMLDivElement>(null);
   const cg = useRef<Api | null>(null);
+  const lastNonce = useRef(nonce);
   const onMove = useRef(interactive?.onMove);
   onMove.current = interactive?.onMove;
 
@@ -65,7 +66,8 @@ export function Board({ fen, orientation, lastMove, shapes, arrow, interactive, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  // Layout effect: the board is up to date in the same commit that shows the new question, so a fast click never meets a stale board.
+  useLayoutEffect(() => {
     const api = cg.current;
     if (!api) return;
     const auto: DrawShape[] = (shapes ?? []).map((s) => ({
@@ -95,6 +97,12 @@ export function Board({ fen, orientation, lastMove, shapes, arrow, interactive, 
       },
       drawable: { autoShapes: auto },
     });
+    // After a rejected move the piece snaps back; forget the selection so the next click starts fresh.
+    if (nonce !== lastNonce.current) {
+      lastNonce.current = nonce;
+      api.cancelMove();
+      api.selectSquare(null);
+    }
   }, [fen, orientation, lastMove, shapes, arrow, interactive, mini, nonce]);
 
   return <div ref={host} className={`board ${className ?? ''}`} data-testid={testId} data-fen={fen} />;

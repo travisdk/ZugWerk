@@ -1,30 +1,57 @@
 import { useState } from 'react';
 import { resolveFeatured } from '../core/featured';
-import { pathKey } from '../core/catalog';
+import { pathKey, suggestColor } from '../core/catalog';
+import { tacticsQuota } from '../core/puzzle';
 import { searchCatalog } from '../core/search';
 import { featuredEntries } from '../core/featured';
+import type { Color } from '../core/types';
 import { useApp } from './app';
-import { MiniBoard, ProgressBar } from './components';
+import { MiniBoard } from './components';
 import { useAsync } from './hooks';
 
+interface CatalogCard {
+  title: string;
+  blurb?: string;
+  path: string[];
+  fen: string;
+  color: Color;
+}
+
 export function Home() {
-  const { repos, catalog, settings, t, go, version } = useApp();
+  const { repos, catalog, settings, t, go, version, route } = useApp();
+  const filter = route.name === 'home' ? route.color : undefined;
   const [query, setQuery] = useState('');
 
   const { data } = useAsync(async () => {
     const now = Date.now();
-    const [rows, stats, newToday, problems] = await Promise.all([
+    const [rows, stats, newToday, problems, dueTactics, tacticsDone] = await Promise.all([
       repos.openings.list(),
       repos.openings.stats(now),
       repos.cards.newStartedToday(now),
       repos.cards.problemCount(),
+      repos.puzzles.dueCount(now),
+      repos.puzzles.reviewsToday(now),
     ]);
-    return { rows, stats, newToday, problems };
+    return { rows, stats, newToday, problems, dueTactics, tacticsDone };
   }, [version]);
 
-  const featured = resolveFeatured(catalog);
   const boost = new Set(featuredEntries.map((e) => pathKey(e.path)));
-  const hits = query.trim().length >= 2 ? searchCatalog(catalog, query, 10, boost) : [];
+  const hits = (query.trim().length >= 2 ? searchCatalog(catalog, query, filter ? 40 : 10, boost) : []).filter(
+    (h) => !filter || suggestColor(h.group.opening) === filter,
+  );
+
+  // The suggested openings. Filtered by colour, the curated ones come first and the biggest families fill up.
+  const cards: CatalogCard[] = resolveFeatured(catalog)
+    .filter((f) => !filter || f.color === filter)
+    .map((f) => ({ title: f.title, blurb: f.blurb, path: f.path, fen: f.group.opening.fen, color: f.color }));
+  if (filter) {
+    const have = new Set(cards.map((c) => pathKey(c.path)));
+    for (const g of catalog.families) {
+      if (cards.length >= 16) break;
+      if (have.has(g.key) || suggestColor(g.opening) !== filter) continue;
+      cards.push({ title: g.title, path: g.path, fen: g.opening.fen, color: filter });
+    }
+  }
 
   const newAllowance = Math.max(0, settings.newPerDay - (data?.newToday ?? 0));
   let due = 0;
@@ -33,12 +60,24 @@ export function Home() {
     due += s.dueToday;
     fresh += s.newCards;
   }
-  const todays = due + Math.min(fresh, newAllowance);
+  const tactics = tacticsQuota(data?.dueTactics ?? 0, data?.tacticsDone ?? 0, settings.tacticsPerDay);
+  const todays = due + Math.min(fresh, newAllowance) + tactics;
   const hasOpenings = (data?.rows.length ?? 0) > 0;
+  const showTrain = hasOpenings || tactics > 0;
+  const white = data?.rows.filter((r) => r.color === 'white').length ?? 0;
+  const black = data?.rows.filter((r) => r.color === 'black').length ?? 0;
 
   const explore = (
     <section className="explore" aria-labelledby="explore-h">
       <h2 id="explore-h">{hasOpenings ? t('exploreMore') : t('pickOpening')}</h2>
+      {filter && (
+        <p className="filter-chip" data-testid="colour-filter">
+          {t('filterShowing', { color: t(filter === 'white' ? 'whiteLc' : 'blackLc') })}{' '}
+          <button className="link-button" onClick={() => go({ name: 'home' })} data-testid="filter-clear">
+            {t('filterClear')}
+          </button>
+        </p>
+      )}
       <div className="search">
         <input
           type="search"
@@ -47,7 +86,7 @@ export function Home() {
           placeholder={t('searchPlaceholder')}
           aria-label={t('searchPlaceholder')}
           data-testid="search"
-          autoFocus={!hasOpenings && data !== undefined}
+          autoFocus={!hasOpenings && data !== undefined && !filter}
         />
         {query.trim().length >= 2 && (
           <ul className="search-results" data-testid="search-results">
@@ -64,13 +103,13 @@ export function Home() {
         )}
       </div>
       <div className="card-grid featured" data-testid="featured">
-        {featured.map((f) => (
+        {cards.map((f) => (
           <button key={f.title} className="card family-card" onClick={() => go({ name: 'group', path: f.path })}>
-            <MiniBoard fen={f.group.opening.fen} orientation={f.color} />
+            <MiniBoard fen={f.fen} orientation={f.color} />
             <div className="card-body">
               <div className="card-title">{f.title}</div>
-              <div className="card-sub">{f.blurb}</div>
-              <span className={`pill ${f.color}`}>{f.color === 'white' ? t('asWhite') : t('asBlack')}</span>
+              {f.blurb && <div className="card-sub">{f.blurb}</div>}
+              <span className={`pill ${f.color}`}>{f.color === 'white' ? t('typicalWhite') : t('typicalBlack')}</span>
             </div>
           </button>
         ))}
@@ -88,62 +127,37 @@ export function Home() {
   return (
     <main className="page">
       <h1 className="hero-title">{t('homeTitle')}</h1>
-      {hasOpenings && (
-        <>
-          <section className="train-hero">
-            <div>
-              <div className="big-number" data-testid="today-count">
-                {todays}
-              </div>
-              <div className="muted">{todays === 1 ? t('moveToday') : t('movesToday')}</div>
+      {showTrain ? (
+        <section className="train-hero" aria-label={t('repertoireBoxTitle')} data-testid="repertoire-box">
+          <div>
+            <div className="big-number" data-testid="today-count">
+              {todays}
             </div>
-            <button className="btn primary huge" disabled={todays === 0} onClick={() => go({ name: 'drill' })} data-testid="train-now">
-              {t('trainNow')}
+            <div className="muted">{todays === 1 ? t('moveToday') : t('movesToday')}</div>
+          </div>
+          <button className="btn primary huge" disabled={todays === 0} onClick={() => go({ name: 'drill' })} data-testid="train-now">
+            {t('trainNow')}
+          </button>
+          <div className="rep-overview">
+            <div data-testid="rep-overview">
+              <strong>{t('repertoireBoxTitle')}</strong>: {t('repertoireCounts', { w: white, b: black })} · {t('reviewToday', { n: todays })}
+            </div>
+            <button className="link-button" onClick={() => go({ name: 'repertoire' })} data-testid="open-repertoire">
+              {t('openRepertoire')}
             </button>
-            {todays === 0 && <div className="muted hint">{t('nothingDue')}</div>}
-            {data.problems > 0 && (
-              <button className="btn ghost" onClick={() => go({ name: 'problems' })}>
-                {t('problemsLink', { n: data.problems })}
-              </button>
-            )}
-          </section>
-          <section aria-labelledby="mine-h">
-            <h2 id="mine-h">{t('myOpenings')}</h2>
-            <div className="card-grid mine" data-testid="my-openings">
-              {data.rows.map((o) => {
-                const s = data.stats.get(o.id);
-                const trainable = (s?.dueToday ?? 0) + Math.min(s?.newCards ?? 0, newAllowance);
-                return (
-                  <div key={o.id} className="card opening-card" data-testid="opening-card">
-                    <button className="card-main" onClick={() => go({ name: 'opening', id: o.id })} aria-label={o.name}>
-                      <div className="card-title">
-                        <span className={`dot ${o.color}`} title={o.color === 'white' ? t('asWhite') : t('asBlack')} />
-                        {o.name}
-                      </div>
-                      {o.author && <div className="card-sub">{t('by', { author: o.author })}</div>}
-                      <ProgressBar value={s && s.totalMoves ? s.memorised / s.totalMoves : 0} label={t('progress')} />
-                      <div className="card-meta">
-                        <span>{t('movesLearned', { a: s?.learned ?? 0, b: s?.totalMoves ?? 0 })}</span>
-                        <span className={trainable ? 'due' : 'muted'}>{t('dueCount', { n: trainable })}</span>
-                      </div>
-                    </button>
-                    <div className="card-actions">
-                      {(s?.learned ?? 0) === 0 ? (
-                        <button className="btn primary" onClick={() => go({ name: 'learn', id: o.id })}>
-                          {t('learn')}
-                        </button>
-                      ) : (
-                        <button className="btn primary" disabled={trainable === 0} onClick={() => go({ name: 'drill', ids: [o.id] })}>
-                          {t('train')}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </>
+          </div>
+          {todays === 0 && <div className="muted hint">{t('nothingDue')}</div>}
+          {data.problems > 0 && (
+            <button className="btn ghost" onClick={() => go({ name: 'problems' })}>
+              {t('problemsLink', { n: data.problems })}
+            </button>
+          )}
+        </section>
+      ) : (
+        <section className="empty-box repertoire-empty" data-testid="repertoire-empty">
+          <h2>{t('repertoireBoxTitle')}</h2>
+          <p className="lead">{t('repertoireEmpty')}</p>
+        </section>
       )}
       {explore}
     </main>

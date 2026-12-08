@@ -236,3 +236,28 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .advanced { margin-top: 1rem; }
 .advanced summary { cursor: pointer; color: var(--muted, #666); }
 .advanced[open] summary { margin-bottom: 0.6rem; }
+
+/* repertoire, colour choice */
+.empty-box { background: var(--surface); border: 2px dashed var(--line); border-radius: 24px; padding: 1.6rem 2rem; margin-bottom: 2rem; display: grid; gap: 0.5rem; justify-items: start; }
+.empty-box h2 { margin-bottom: 0.2rem; }
+.empty-box .btn { margin-top: 0.4rem; }
+.rep-heading { display: flex; align-items: center; gap: 0.6rem; }
+.rep-overview { display: grid; gap: 0.2rem; margin-left: auto; text-align: right; justify-items: end; }
+.filter-chip { display: inline-block; background: var(--accent-soft); color: var(--accent-strong); border-radius: 999px; padding: 0.25rem 0.9rem; font-weight: 600; }
+.color-picker { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 0.6rem 0.9rem; }
+.color-picker-label { font-weight: 700; }
+.segmented.big button { padding: 0.55rem 1.2rem; display: inline-flex; align-items: center; gap: 0.5rem; }
+.segmented.big button.on .dot { border-color: #fff; }
+.chapter.other { opacity: 0.6; }
+.chapter.match { border-color: var(--accent); }
+.chapter .pill { margin-top: 0.2rem; }
+.about-position { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.7rem 1.1rem; box-shadow: var(--shadow); }
+.about-position summary { cursor: pointer; font-weight: 700; }
+.about-position[open] summary { margin-bottom: 0.5rem; }
+.about-text p { margin: 0.5rem 0; line-height: 1.6; }
+.credit { margin-top: 0.6rem; }
+
+/* tactics */
+.puzzle-result { display: grid; gap: 0.7rem; }
+.puzzle-result .btn { justify-self: start; }
+.level-pill { font-variant-numeric: tabular-nums; }

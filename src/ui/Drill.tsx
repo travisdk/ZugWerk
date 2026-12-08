@@ -6,6 +6,9 @@ import { useApp } from './app';
 import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
 import { useAsync, useKeys } from './hooks';
+import { DueTactics } from './Tactics';
+import { tacticsQuota } from '../core/puzzle';
+import type { PuzzleCardRow } from '../data/repositories';
 import { setSoundEnabled, sounds } from './sound';
 
 const AUTO_MOVE_MS = 260;
@@ -15,10 +18,13 @@ type Phase = 'auto' | 'ask' | 'revealed' | 'done';
 interface Loaded {
   session: DrillSession;
   openings: Map<number, DrillOpening>;
+  /** Failed tactics puzzles due today, within the daily limit (only when training everything). */
+  tactics: PuzzleCardRow[];
 }
 
 export function DrillPage({ ids }: { ids?: number[] }) {
-  const { repos, settings, go } = useApp();
+  const { repos, settings, go, bump } = useApp();
+  const [stage, setStage] = useState<'openings' | 'tactics'>('openings');
   const { data } = useAsync<Loaded | undefined>(async () => {
     const now = Date.now();
     const rows = await repos.openings.list();
@@ -30,12 +36,22 @@ export function DrillPage({ ids }: { ids?: number[] }) {
     }
     const openings = await repos.cards.loadAll(pool, trees);
     const plan = planDrill(openings, { now, newPerDay: settings.newPerDay, newDoneToday: await repos.cards.newStartedToday(now) });
-    return { session: new DrillSession(plan, new Map(openings.map((o) => [o.id, o])), settings.retention), openings: new Map(openings.map((o) => [o.id, o])) };
+    let tactics: PuzzleCardRow[] = [];
+    if (!ids) {
+      const due = await repos.puzzles.due(now);
+      tactics = due.slice(0, tacticsQuota(due.length, await repos.puzzles.reviewsToday(now), settings.tacticsPerDay));
+    }
+    return { session: new DrillSession(plan, new Map(openings.map((o) => [o.id, o])), settings.retention), openings: new Map(openings.map((o) => [o.id, o])), tactics };
   }, []);
 
   if (!data) return <main className="page" />;
+  const finishTactics = () => {
+    bump();
+    go({ name: 'home' });
+  };
+  if (data.tactics.length > 0 && (stage === 'tactics' || data.session.plan.items.length === 0)) return <DueTactics rows={data.tactics} onFinish={finishTactics} />;
   if (data.session.plan.items.length === 0) return <NothingToDo onHome={() => go({ name: 'home' })} />;
-  return <DrillBody loaded={data} />;
+  return <DrillBody loaded={data} onTactics={data.tactics.length > 0 ? () => setStage('tactics') : undefined} />;
 }
 
 function NothingToDo({ onHome }: { onHome: () => void }) {
@@ -52,7 +68,7 @@ function NothingToDo({ onHome }: { onHome: () => void }) {
   );
 }
 
-function DrillBody({ loaded }: { loaded: Loaded }) {
+function DrillBody({ loaded, onTactics }: { loaded: Loaded; onTactics?: () => void }) {
   const { session, openings } = loaded;
   const { repos, t, go, bump, settings } = useApp();
   const [tick, setTick] = useState(0);
@@ -192,7 +208,7 @@ function DrillBody({ loaded }: { loaded: Loaded }) {
   );
 
   if (phase === 'done' && summary) {
-    return <Summary summary={summary} openings={openings} onHome={quit} />;
+    return <Summary summary={summary} openings={openings} onHome={quit} tactics={loaded.tactics.length} onTactics={onTactics} />;
   }
 
   return (
@@ -242,7 +258,7 @@ function DrillBody({ loaded }: { loaded: Loaded }) {
   );
 }
 
-function Summary({ summary, openings, onHome }: { summary: SessionSummary; openings: Map<number, DrillOpening>; onHome: () => void }) {
+function Summary({ summary, openings, onHome, tactics, onTactics }: { summary: SessionSummary; openings: Map<number, DrillOpening>; onHome: () => void; tactics: number; onTactics?: () => void }) {
   const { t, go } = useApp();
   const pct = summary.total ? Math.round((summary.correct / summary.total) * 100) : 0;
   return (
@@ -278,7 +294,12 @@ function Summary({ summary, openings, onHome }: { summary: SessionSummary; openi
             </ul>
           </>
         )}
-        <button className="btn primary huge" onClick={onHome} data-testid="summary-done">
+        {onTactics && (
+          <button className="btn primary huge" onClick={onTactics} data-testid="continue-tactics">
+            {t('continueTactics', { n: tactics })}
+          </button>
+        )}
+        <button className={`btn huge ${onTactics ? '' : 'primary'}`} onClick={onHome} data-testid="summary-done">
           {t('done')} <kbd>Enter</kbd>
         </button>
       </div>

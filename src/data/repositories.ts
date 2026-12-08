@@ -3,7 +3,9 @@ import { INDEXER_MAX_STUDY_ATTEMPTS } from '../core/config';
 import type { SqlDriver, SqlValue } from './driver';
 import type { ChapterRow, IndexStore, StudyRow } from '../core/indexer';
 import type { DrillCard, DrillOpening, ReviewRecord } from '../core/drill';
-import { endOfLocalDay, newCardState, startOfLocalDay } from '../core/srs';
+import { endOfLocalDay, newCardState, reviewCard, startOfLocalDay } from '../core/srs';
+import { TACTICS_PER_DAY_DEFAULT, TACTICS_START_LEVEL } from '../core/puzzle';
+import type { Puzzle } from '../core/puzzleData';
 import type { CardState } from '../core/srs';
 import type { Color, MoveNodeData, OpeningTree, Shape } from '../core/types';
 
@@ -17,6 +19,10 @@ export interface Settings {
   boardTheme: 'brown' | 'green' | 'blue' | 'grey';
   pieceSet: 'classic' | 'bold';
   indexCurated: boolean;
+  /** Most tactics puzzles that "Train now" adds in a day. */
+  tacticsPerDay: number;
+  /** The user's tactics level (rating), adjusted after each new puzzle. */
+  tacticsLevel: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -27,6 +33,8 @@ export const DEFAULT_SETTINGS: Settings = {
   boardTheme: 'green',
   pieceSet: 'classic',
   indexCurated: true,
+  tacticsPerDay: TACTICS_PER_DAY_DEFAULT,
+  tacticsLevel: TACTICS_START_LEVEL,
 };
 
 export class SettingsRepo {
@@ -423,6 +431,26 @@ export class OpeningRepo {
     await this.db.execute(`DELETE FROM user_opening WHERE id = ?`, [id]);
   }
 
+  /**
+   * Play the other side of an opening: the other player's moves become the ones that are drilled.
+   * Progress for the opening starts over. Refused when the same source already exists in that colour.
+   */
+  async switchColor(id: number, color: Color): Promise<'ok' | 'duplicate' | 'missing'> {
+    const row = await this.get(id);
+    if (!row) return 'missing';
+    if (row.color === color) return 'ok';
+    const twin = await this.findBySource(row.sourceKind, row.sourceStudyId, row.sourceChapterId, color);
+    if (twin && twin.id !== id) return 'duplicate';
+    const mine = color === 'white' ? 'w' : 'b';
+    await this.db.execute(`UPDATE move_node SET is_user_move = CASE WHEN idx > 0 AND substr(fen_before, instr(fen_before, ' ') + 1, 1) = ? THEN 1 ELSE 0 END WHERE user_opening_id = ?`, [mine, id]);
+    for (const t of ['review_card', 'review_log', 'learned_line']) {
+      await this.db.execute(`DELETE FROM ${t} WHERE user_opening_id = ?`, [id]);
+    }
+    const swapped = row.name.replace(/ · (White|Black)$/, color === 'white' ? ' · White' : ' · Black');
+    await this.db.execute(`UPDATE user_opening SET color = ?, name = ? WHERE id = ?`, [color, swapped, id]);
+    return 'ok';
+  }
+
   async rename(id: number, name: string): Promise<void> {
     await this.db.execute(`UPDATE user_opening SET name = ? WHERE id = ?`, [name, id]);
   }
@@ -560,17 +588,105 @@ function rowToState(r: Record<string, number | null>): CardState {
   };
 }
 
+// ---------------------------------------------------------------- tactics puzzles
+
+/** A failed puzzle kept as a repetition card. */
+export interface PuzzleCardRow {
+  puzzle: Puzzle;
+  color: Color;
+  fails: number;
+  state: CardState;
+}
+
+export class PuzzleRepo {
+  constructor(private db: SqlDriver) {}
+
+  /** Puzzles that must not be offered as new: solved cleanly, or already a repetition card. */
+  async knownIds(): Promise<Set<string>> {
+    const a = await this.db.select<{ id: string }>(`SELECT puzzle_id AS id FROM puzzle_solved UNION SELECT puzzle_id AS id FROM puzzle_card`);
+    return new Set(a.map((r) => r.id));
+  }
+
+  /** A puzzle shown for the first time. Solved without a mistake: gone for good. Otherwise it becomes a card due tomorrow. */
+  async recordNew(puzzle: Puzzle, color: Color, solvedClean: boolean, now: number, retention: number): Promise<void> {
+    await this.db.execute(`INSERT INTO puzzle_log (puzzle_id, correct, kind, at) VALUES (?, ?, 'new', ?)`, [puzzle.id, solvedClean ? 1 : 0, now]);
+    if (solvedClean) {
+      await this.db.execute(`INSERT OR IGNORE INTO puzzle_solved (puzzle_id, solved_at) VALUES (?, ?)`, [puzzle.id, now]);
+      return;
+    }
+    const { card } = reviewCard(newCardState(now), 'again', now, retention);
+    await this.db.execute(
+      `INSERT OR REPLACE INTO puzzle_card (puzzle_id, fen, moves, rating, game, opening, color, due, stability, difficulty, scheduled_days, learning_steps, reps, lapses, state, last_review, fails, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      [puzzle.id, puzzle.fen, puzzle.moves.join(' '), puzzle.rating, puzzle.gameUrl.replace('https://lichess.org/', ''), JSON.stringify(puzzle.opening), color, card.due, card.stability, card.difficulty, card.scheduledDays, card.learningSteps, card.reps, card.lapses, card.state, card.lastReview, now],
+    );
+  }
+
+  /** A failed puzzle coming back: solved cleanly it moves on; missed again it returns soon. */
+  async recordReview(puzzleId: string, solvedClean: boolean, now: number, retention: number): Promise<void> {
+    const row = (await this.db.select<Record<string, number | null>>(`SELECT * FROM puzzle_card WHERE puzzle_id = ?`, [puzzleId]))[0];
+    if (!row) return;
+    const { card } = reviewCard(rowToState(row), solvedClean ? 'good' : 'again', now, retention);
+    await this.db.execute(
+      `UPDATE puzzle_card SET due = ?, stability = ?, difficulty = ?, scheduled_days = ?, learning_steps = ?, reps = ?, lapses = ?, state = ?, last_review = ?, fails = fails + ? WHERE puzzle_id = ?`,
+      [card.due, card.stability, card.difficulty, card.scheduledDays, card.learningSteps, card.reps, card.lapses, card.state, card.lastReview, solvedClean ? 0 : 1, puzzleId],
+    );
+    await this.db.execute(`INSERT INTO puzzle_log (puzzle_id, correct, kind, at) VALUES (?, ?, 'review', ?)`, [puzzleId, solvedClean ? 1 : 0, now]);
+  }
+
+  /** Failed puzzles due today (oldest first). */
+  async due(now: number, limit = 100): Promise<PuzzleCardRow[]> {
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM puzzle_card WHERE due <= ? ORDER BY due, puzzle_id LIMIT ?`, [endOfLocalDay(now), limit]);
+    return rows.map(toPuzzleCard);
+  }
+
+  async dueCount(now: number): Promise<number> {
+    const r = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM puzzle_card WHERE due <= ?`, [endOfLocalDay(now)]);
+    return r[0]?.n ?? 0;
+  }
+
+  /** Repetition cards already done today, which counts against the daily limit. */
+  async reviewsToday(now: number): Promise<number> {
+    const r = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM puzzle_log WHERE kind = 'review' AND at >= ?`, [startOfLocalDay(now)]);
+    return r[0]?.n ?? 0;
+  }
+
+  async counts(): Promise<{ solved: number; cards: number }> {
+    const s = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM puzzle_solved`);
+    const c = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM puzzle_card`);
+    return { solved: s[0]?.n ?? 0, cards: c[0]?.n ?? 0 };
+  }
+}
+
+function toPuzzleCard(r: Record<string, SqlValue>): PuzzleCardRow {
+  return {
+    puzzle: {
+      id: r.puzzle_id as string,
+      fen: r.fen as string,
+      moves: (r.moves as string).split(' '),
+      rating: r.rating as number,
+      gameUrl: `https://lichess.org/${r.game as string}`,
+      opening: JSON.parse(r.opening as string) as string[],
+    },
+    color: r.color as Color,
+    fails: r.fails as number,
+    state: rowToState(r as Record<string, number | null>),
+  };
+}
+
 export class Repos {
   readonly settings: SettingsRepo;
   readonly studies: StudyRepo;
   readonly authors: AuthorRepo;
   readonly openings: OpeningRepo;
   readonly cards: CardRepo;
+  readonly puzzles: PuzzleRepo;
   constructor(readonly db: SqlDriver) {
     this.settings = new SettingsRepo(db);
     this.studies = new StudyRepo(db);
     this.authors = new AuthorRepo(db);
     this.openings = new OpeningRepo(db);
     this.cards = new CardRepo(db);
+    this.puzzles = new PuzzleRepo(db);
   }
 }

@@ -6,6 +6,7 @@ import { userMoveIds } from '../data/importer';
 import { useApp } from './app';
 import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
+import { AboutPosition } from './AboutPosition';
 import { useAsync, useKeys } from './hooks';
 import { sounds, setSoundEnabled } from './sound';
 
@@ -151,6 +152,7 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
             )}
             <div className="comment-text">{curNode.comment || <span className="muted">{step === 0 ? t('learnStart') : t('noComment')}</span>}</div>
           </div>
+          <AboutPosition fen={fen} />
 
           <ol className="move-list" aria-label={t('moves')}>
             {sanList.map(({ i, n }) => (

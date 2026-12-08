@@ -12,6 +12,12 @@ import { ExternalLink, MiniBoard, Page, YouAreIn } from './components';
 import { Board } from './Board';
 import { useAsync } from './hooks';
 import { openExternal } from '../data/http';
+import { chapterFit, orderChaptersByColor } from '../core/colors';
+import { forceColor } from '../data/importer';
+import { hasPuzzles } from '../data/puzzleStore';
+import type { Color } from '../core/types';
+import { AboutPosition } from './AboutPosition';
+import { ColorPicker, useColorChoice } from './color';
 
 const CHILD_LIMIT = 24;
 
@@ -24,9 +30,9 @@ export function GroupPage({ path }: { path: string[] }) {
     setIndexFocus(path);
     return () => setIndexFocus(undefined);
   }, [path.join('|'), setIndexFocus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [color, setColor] = useColorChoice(path[0]!, group ? suggestColor(group.opening) : 'white');
   if (!group) return <Page title={t('notFound')}>{null}</Page>;
 
-  const color = suggestColor(group.opening);
   const kids = showAll ? group.children : group.children.slice(0, CHILD_LIMIT);
 
   return (
@@ -55,7 +61,16 @@ export function GroupPage({ path }: { path: string[] }) {
           <div className="muted moves-line">{group.opening.pgn}</div>
         </div>
         <div className="col-side">
-          <ChaptersSection path={group.path} title={group.title} />
+          <ColorPicker value={color} onChange={setColor} />
+          {hasPuzzles(group.path[0]!) && (
+            <p className="actions tight">
+              <button className="btn" onClick={() => go({ name: 'tactics', path: group.path, color })} data-testid="tactics-btn">
+                {t('tactics')}
+              </button>
+            </p>
+          )}
+          <AboutPosition fen={group.opening.fen} />
+          <ChaptersSection path={group.path} title={group.title} color={color} />
           <ExplorerSection fen={group.opening.fen} />
         </div>
       </div>
@@ -85,7 +100,7 @@ export function GroupPage({ path }: { path: string[] }) {
   );
 }
 
-function ChaptersSection({ path, title }: { path: string[]; title: string }) {
+function ChaptersSection({ path, title, color }: { path: string[]; title: string; color: Color }) {
   const { catalog, repos, t, go, version, bump, indexing, indexPhase } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -100,8 +115,7 @@ function ChaptersSection({ path, title }: { path: string[]; title: string }) {
     setBusy(ch.id);
     try {
       const parsed = parseChapters(ch.pgn);
-      const cands = prepareCandidates(catalog, parsed);
-      if (ch.orientation) cands.forEach((c) => (c.color = ch.orientation!));
+      const cands = forceColor(prepareCandidates(catalog, parsed), color);
       const { ids } = await importCandidates(
         repos,
         cands,
@@ -134,10 +148,18 @@ function ChaptersSection({ path, title }: { path: string[]; title: string }) {
         )
       ) : (
         <ul className="chapter-list" data-testid="chapters">
-          {chapters.map((ch) => (
-            <li key={ch.id} className="chapter">
+          {orderChaptersByColor(chapters, color).map((ch) => (
+            <li key={ch.id} className={`chapter ${chapterFit(ch.orientation, color)}`} data-fit={chapterFit(ch.orientation, color)} data-testid="chapter">
               <div className="chapter-info">
                 <div className="chapter-title">{ch.name}</div>
+                {ch.orientation && chapterFit(ch.orientation, color) === 'match' && (
+                  <span className="pill mine">{t('fitsColor', { color: t(color === 'white' ? 'whiteLc' : 'blackLc') })}</span>
+                )}
+                {ch.orientation && chapterFit(ch.orientation, color) === 'other' && (
+                  <div className="muted small" data-testid="other-colour-note">
+                    {t('otherColorNote', { color: t(ch.orientation === 'white' ? 'whiteLc' : 'blackLc'), mine: t(color === 'white' ? 'whiteLc' : 'blackLc') })}
+                  </div>
+                )}
                 <div className="muted small">
                   {ch.studyTitle} · <ExternalLink href={authorUrl(ch.author)}>{ch.author}</ExternalLink> ·{' '}
                   <ExternalLink href={ch.sourceUrl}>{t('viewOnLichess')}</ExternalLink>

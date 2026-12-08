@@ -115,6 +115,38 @@ export const MIGRATIONS: string[][] = [
   ],
   // 2: count failed indexing attempts so a broken study is retried only a few times
   [`ALTER TABLE study ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`],
+  // 3: tactics puzzles. Failed puzzles become FSRS cards; cleanly solved ones are remembered so they are not shown again.
+  [
+    `CREATE TABLE IF NOT EXISTS puzzle_card (
+      puzzle_id TEXT PRIMARY KEY,
+      fen TEXT NOT NULL,
+      moves TEXT NOT NULL,
+      rating INTEGER NOT NULL,
+      game TEXT NOT NULL,
+      opening TEXT NOT NULL,           -- JSON array: family, variant, sub-variant
+      color TEXT NOT NULL,
+      due INTEGER NOT NULL,
+      stability REAL NOT NULL,
+      difficulty REAL NOT NULL,
+      scheduled_days REAL NOT NULL,
+      learning_steps INTEGER NOT NULL,
+      reps INTEGER NOT NULL,
+      lapses INTEGER NOT NULL,
+      state INTEGER NOT NULL,
+      last_review INTEGER,
+      fails INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS puzzle_solved (puzzle_id TEXT PRIMARY KEY, solved_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS puzzle_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      puzzle_id TEXT NOT NULL,
+      correct INTEGER NOT NULL,
+      kind TEXT NOT NULL,              -- 'new' (from the Tactics button) | 'review' (a failed puzzle coming back)
+      at INTEGER NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_puzzle_log_at ON puzzle_log(at)`,
+  ],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {

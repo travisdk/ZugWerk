@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { recognizeAlong } from '../core/catalog';
+import { pathOf, recognizeAlong } from '../core/catalog';
+import { matchByMoves } from '../core/matching';
+import { otherColor } from '../core/colors';
+import { hasPuzzles } from '../data/puzzleStore';
 import { fensAlong } from '../core/tree';
 import { useApp } from './app';
 import { Board } from './Board';
@@ -11,6 +14,8 @@ import { authorUrl } from '../core/lichess';
 export function OpeningPage({ id }: { id: number }) {
   const { repos, catalog, t, go, bump, version, settings } = useApp();
   const [confirming, setConfirming] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [duplicate, setDuplicate] = useState(false);
   const { data } = useAsync(async () => {
     const row = await repos.openings.get(id);
     if (!row) return undefined;
@@ -35,6 +40,10 @@ export function OpeningPage({ id }: { id: number }) {
   const fens = fensAlong(tree, shown);
   const opening = recognizeAlong(catalog, fens);
   const lastNode = shown.at(-1);
+  const catalogOpening = (row.catalogOpeningId ? catalog.byId.get(row.catalogOpeningId) : undefined) ?? matchByMoves(catalog, tree);
+  const family = catalogOpening ? pathOf(catalogOpening)[0] : undefined;
+  const newColor = otherColor(row.color);
+  const colorWord = (c: 'white' | 'black') => t(c === 'white' ? 'whiteLc' : 'blackLc');
   const trainable = (stats?.dueToday ?? 0) + Math.min(stats?.newCards ?? 0, Math.max(0, settings.newPerDay - data.newToday));
 
   return (
@@ -68,6 +77,12 @@ export function OpeningPage({ id }: { id: number }) {
               <span>{t('phaseDrill')}</span>
               <small>{trainable > 0 ? t('dueCount', { n: trainable }) : t('nothingDueShort')}</small>
             </button>
+            {family && hasPuzzles(family) && (
+              <button className="btn huge" onClick={() => go({ name: 'tactics', openingId: id })} data-testid="phase-tactics">
+                <span>{t('tactics')}</span>
+                <small>{t('tacticsFromOpening')}</small>
+              </button>
+            )}
             <button className="btn huge" disabled title={t('comingSoon')} data-testid="phase-play">
               <span>{t('phasePlay')}</span>
               <small>{t('comingSoon')}</small>
@@ -78,6 +93,44 @@ export function OpeningPage({ id }: { id: number }) {
             <p className="muted">
               {t('movesLearned', { a: stats?.learned ?? 0, b: stats?.totalMoves ?? 0 })} · {t('memorised', { n: stats?.memorised ?? 0 })}
             </p>
+          </section>
+          <section data-testid="colour-section">
+            <p className="muted">
+              <span className={`dot ${row.color}`} aria-hidden /> {row.color === 'white' ? t('asWhite') : t('asBlack')}
+            </p>
+            {!switching ? (
+              <button className="btn ghost" onClick={() => { setSwitching(true); setDuplicate(false); }} data-testid="switch-colour">
+                {t('switchColor')}
+              </button>
+            ) : (
+              <div className="confirm" data-testid="switch-confirm">
+                <span>{t('switchColorWarn', { color: colorWord(newColor) })}</span>
+                <button
+                  className="btn danger"
+                  onClick={async () => {
+                    const res = await repos.openings.switchColor(id, newColor);
+                    if (res === 'duplicate') {
+                      setDuplicate(true);
+                      setSwitching(false);
+                      return;
+                    }
+                    setSwitching(false);
+                    bump();
+                  }}
+                  data-testid="confirm-switch"
+                >
+                  {t('switchColorYes', { color: colorWord(newColor) })}
+                </button>
+                <button className="btn ghost" onClick={() => setSwitching(false)}>
+                  {t('cancel')}
+                </button>
+              </div>
+            )}
+            {duplicate && (
+              <p className="muted" role="status" data-testid="switch-duplicate">
+                {t('switchColorDuplicate', { color: colorWord(newColor) })}
+              </p>
+            )}
           </section>
           <section>
             {!confirming ? (
