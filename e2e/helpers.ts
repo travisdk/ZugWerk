@@ -1,15 +1,21 @@
 import type { Page, Route } from '@playwright/test';
 import { CARO_STUDY_PGN } from '../tests/fixtures/pgn';
 
-export const TEST_CONFIG = { startDelayMs: 100, indexerDelayMs: 0, fakeLogin: true };
+export const TEST_CONFIG = { startDelayMs: 100, indexerDelayMs: 0, rateLimitWaitMs: 300, fakeLogin: true };
 
 export interface Mocks {
   /** auth: always 401. ok: always data. login: 401 until a Bearer token is sent (like real Lichess). */
   explorer: 'auth' | 'ok' | 'down' | 'login';
   requests: string[];
+  /** 'two-slow': a second study whose export takes 3 s, so the page can be seen filling up. */
+  studies?: 'one' | 'two-slow';
+  /** What study exports do: fine, always fail with 500, or answer 429 this many times first. */
+  exports?: 'ok' | 'fail' | { rateLimited: number };
 }
 
 const STUDY_LIST = '{"id":"AAAAAAAA","name":"Mini Caro-Kann","createdAt":1,"updatedAt":7}\n';
+const STUDY_LIST_TWO = STUDY_LIST + '{"id":"CCCCCCCC","name":"Slow Caro-Kann","createdAt":1,"updatedAt":3}\n';
+const SLOW_EXPORT_MS = 3000;
 const EXPLORER_JSON = JSON.stringify({
   white: 600,
   draws: 100,
@@ -42,7 +48,8 @@ export async function mockNetwork(page: Page, mocks: Mocks = { explorer: 'auth',
     if (mocks.explorer === 'ok') return fulfill(r, 200, EXPLORER_JSON, { 'content-type': 'application/json' });
     return fulfill(r, mocks.explorer === 'auth' ? 401 : 500);
   });
-  await page.route('**/lichess.org/**', (r) => {
+  let limited = typeof mocks.exports === 'object' ? mocks.exports.rateLimited : 0;
+  await page.route('**/lichess.org/**', async (r) => {
     const req = r.request();
     const url = req.url();
     mocks.requests.push(`${req.method()} ${url}`);
@@ -56,7 +63,23 @@ export async function mockNetwork(page: Page, mocks: Mocks = { explorer: 'auth',
         ? fulfill(r, 200, '{"id":"testuser","username":"TestUser"}', { 'content-type': 'application/json' })
         : fulfill(r, 401);
     }
-    if (url.includes('/api/study/by/')) return fulfill(r, 200, STUDY_LIST, { 'content-type': 'application/x-ndjson' });
+    if (url.includes('/api/study/by/')) {
+      return fulfill(r, 200, mocks.studies === 'two-slow' ? STUDY_LIST_TWO : STUDY_LIST, { 'content-type': 'application/x-ndjson' });
+    }
+    const exportMatch = url.match(/\/api\/study\/([A-Za-z0-9]{8})\.pgn/);
+    if (exportMatch && req.method() === 'GET') {
+      if (mocks.exports === 'fail') return fulfill(r, 500);
+      if (limited > 0) {
+        limited--;
+        return fulfill(r, 429);
+      }
+      if (exportMatch[1] === 'CCCCCCCC') await new Promise((res) => setTimeout(res, SLOW_EXPORT_MS));
+    }
+    if (url.includes('/api/study/CCCCCCCC.pgn')) {
+      return req.method() === 'HEAD'
+        ? fulfill(r, 200, '', { 'last-modified': 'Mon, 01 Jan 2026 00:00:00 GMT' })
+        : fulfill(r, 200, CARO_STUDY_PGN, { 'last-modified': 'Mon, 01 Jan 2026 00:00:00 GMT', 'content-type': 'application/x-chess-pgn' });
+    }
     if (url.includes('/api/study/AAAAAAAA/BBBBBBBB.pgn')) return fulfill(r, 200, CARO_STUDY_PGN.split('\n\n[Event "Mini Caro-Kann: Exchange"]')[0]!);
     if (url.includes('/api/study/AAAAAAAA.pgn')) {
       return req.method() === 'HEAD'
