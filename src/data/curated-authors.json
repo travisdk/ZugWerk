@@ -1,7 +1,218 @@
 {
-  "version": 1,
+  "version": 2,
   "updated": "2026-12-08",
   "authors": [
-    { "username": "Shreksify", "reason": "placeholder", "topics": [] }
+    {
+      "username": "Shreksify",
+      "reason": "47 public studies; complete repertoires for the Caro-Kann, French, Jobava London, Grünfeld and Sicilian lines, plus interactive lessons.",
+      "topics": [
+        "Caro-Kann Defense",
+        "French Defense",
+        "London System",
+        "Sicilian Defense",
+        "Grünfeld Defense",
+        "Alekhine Defense",
+        "Dutch Defense",
+        "Scandinavian Defense",
+        "Pirc Defense",
+        "Nimzo-Indian Defense"
+      ]
+    },
+    {
+      "username": "Mr_Penings",
+      "reason": "FM with 11 focused repertoire studies (Caro-Kann, Najdorf, Kan, French, King's Indian, English); the Caro-Kann one is on Lichess' Staff Picks list.",
+      "topics": [
+        "Caro-Kann Defense",
+        "Sicilian Defense",
+        "French Defense",
+        "King's Indian Defense",
+        "English Opening",
+        "Nimzo-Indian Defense"
+      ]
+    },
+    {
+      "username": "EricRosen",
+      "reason": "IM and prolific lesson author: 427 public studies, with many on the London, Caro-Kann, French, Ruy Lopez and Italian.",
+      "topics": [
+        "London System",
+        "Caro-Kann Defense",
+        "French Defense",
+        "Ruy Lopez",
+        "Italian Game",
+        "King's Gambit",
+        "Scotch Game",
+        "Philidor Defense",
+        "Petrov's Defense"
+      ]
+    },
+    {
+      "username": "IndianDefense",
+      "reason": "84 studies of repertoire material for both colours: Jobava London, Catalan, Queen's Gambit and Declined, Najdorf, King's Indian and Grünfeld.",
+      "topics": [
+        "London System",
+        "Catalan Opening",
+        "Queen's Gambit",
+        "Queen's Gambit Declined",
+        "King's Indian Defense",
+        "Grünfeld Defense",
+        "Sicilian Defense",
+        "Slav Defense",
+        "Italian Game"
+      ]
+    },
+    {
+      "username": "Peng_Dehuai1898-1974",
+      "reason": "27 'win with / crush' repertoire studies, one per opening: Ruy Lopez, Scotch Gambit, London, French, Caro-Kann Advance, Alekhine, Scandinavian, Pirc, King's Indian and many Sicilians.",
+      "topics": [
+        "Ruy Lopez",
+        "Scotch Game",
+        "London System",
+        "French Defense",
+        "Caro-Kann Defense",
+        "Alekhine Defense",
+        "Scandinavian Defense",
+        "Pirc Defense",
+        "Sicilian Defense",
+        "Vienna Game"
+      ]
+    },
+    {
+      "username": "davidharoldchess",
+      "reason": "18 clear repertoire studies: London System, Nc3/Nd2 Caro-Kann, Black Slav, Najdorf and Two Knights Defence.",
+      "topics": [
+        "London System",
+        "Caro-Kann Defense",
+        "Slav Defense",
+        "Sicilian Defense",
+        "Italian Game",
+        "King's Indian Defense"
+      ]
+    },
+    {
+      "username": "LeninPerez",
+      "reason": "93 studies with one tidy overview per opening, from the Italian and Ruy Lopez to the London, Queen's Gambit, Petrov and French.",
+      "topics": [
+        "Italian Game",
+        "Ruy Lopez",
+        "London System",
+        "Queen's Gambit",
+        "Queen's Gambit Declined",
+        "Petrov's Defense",
+        "French Defense",
+        "Caro-Kann Defense",
+        "King's Gambit",
+        "Slav Defense"
+      ]
+    },
+    {
+      "username": "loloriv",
+      "reason": "19 consistent 'Study Guide' studies, one per opening, including the Philidor, Petrov, King's Gambit, Semi-Slav and Nimzo-Indian.",
+      "topics": [
+        "Ruy Lopez",
+        "Italian Game",
+        "Petrov's Defense",
+        "Philidor Defense",
+        "King's Gambit",
+        "Queen's Gambit",
+        "Slav Defense",
+        "Nimzo-Indian Defense",
+        "Grünfeld Defense",
+        "King's Indian Defense",
+        "English Opening"
+      ]
+    },
+    {
+      "username": "FunnyAnimatorJimTV",
+      "reason": "100 studies covering a wide range, including one of the few Réti Opening studies, plus Scotch, Vienna, King's Gambit, Dutch and Alekhine.",
+      "topics": [
+        "Réti Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "King's Gambit",
+        "Dutch Defense",
+        "Alekhine Defense",
+        "Philidor Defense",
+        "London System",
+        "Pirc Defense"
+      ]
+    },
+    {
+      "username": "locoDreams",
+      "reason": "49 attacking repertoire studies: Evans Gambit, Scotch Gambit, Hacking the Scandinavian, Dutch, Alekhine, Pirc and Petrov.",
+      "topics": [
+        "Italian Game",
+        "Scotch Game",
+        "Scandinavian Defense",
+        "Dutch Defense",
+        "Alekhine Defense",
+        "Pirc Defense",
+        "Petrov's Defense",
+        "King's Gambit",
+        "Nimzo-Indian Defense",
+        "French Defense"
+      ]
+    },
+    {
+      "username": "Bosburp",
+      "reason": "34 trap and gambit repertoires for the King's Gambit, Vienna, Queen's Gambit, Scandinavian, Philidor and Alekhine.",
+      "topics": [
+        "King's Gambit",
+        "Vienna Game",
+        "Queen's Gambit",
+        "Scandinavian Defense",
+        "Philidor Defense",
+        "Alekhine Defense",
+        "Caro-Kann Defense",
+        "English Opening"
+      ]
+    },
+    {
+      "username": "FrontierJustice",
+      "reason": "10 compact, serious repertoire studies, including a full Catalan repertoire and Nimzo-Indian and Grünfeld studies.",
+      "topics": [
+        "Catalan Opening",
+        "Nimzo-Indian Defense",
+        "Grünfeld Defense"
+      ]
+    },
+    {
+      "username": "Magnus_S_T",
+      "reason": "8 short, well-focused studies on the Catalan, Dutch (Classical and Stonewall) and Alekhine Defence.",
+      "topics": [
+        "Catalan Opening",
+        "Dutch Defense",
+        "Alekhine Defense"
+      ]
+    },
+    {
+      "username": "isthisreallife1",
+      "reason": "9 studies on Black systems: Philidor repertoire, Alekhine's Defence, Caro-Kann Masi and an anti-Grünfeld study.",
+      "topics": [
+        "Philidor Defense",
+        "Alekhine Defense",
+        "Caro-Kann Defense",
+        "Grünfeld Defense"
+      ]
+    },
+    {
+      "username": "KusozakoChessMaster",
+      "reason": "7 'Perfect Course' style studies on the King's Indian, Grünfeld and Nimzo-Indian.",
+      "topics": [
+        "King's Indian Defense",
+        "Grünfeld Defense",
+        "Nimzo-Indian Defense"
+      ]
+    },
+    {
+      "username": "Phil224",
+      "reason": "26 gambit-based repertoires; one of the few full Bishop's Opening repertoires, plus Vienna Gambit, Scotch and Caro-Kann studies.",
+      "topics": [
+        "Bishop's Opening",
+        "Vienna Game",
+        "Scotch Game",
+        "Caro-Kann Defense",
+        "Ruy Lopez"
+      ]
+    }
   ]
 }
