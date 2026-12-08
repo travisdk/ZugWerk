@@ -1,6 +1,7 @@
+import { branchNodes } from '../core/extend';
 import { toOpeningTree } from '../core/repertoireBuilder';
 import type { BuiltTree } from '../core/repertoireBuilder';
-import type { MoveNodeData } from '../core/types';
+import type { MoveNodeData, OpeningTree } from '../core/types';
 import type { Repos } from './repositories';
 
 /** The choices a repertoire was built with, kept so that gaps can later be searched at the same level. */
@@ -42,6 +43,16 @@ export async function addGapNodes(repos: Repos, openingId: number, added: MoveNo
   if (added.length === 0) return;
   await repos.openings.appendNodes(openingId, added);
   await repos.cards.ensureCards(openingId, added.filter((n) => n.isUserMove).map((n) => n.id), now);
+}
+
+/**
+ * "Build on from here": add a built branch below a position of an existing opening. Nothing that exists is touched
+ * (cards, progress and learned lines stay as they were); the user's new moves get cards. Returns the new nodes.
+ */
+export async function extendOpening(repos: Repos, openingId: number, tree: OpeningTree, nodeId: number, branch: OpeningTree, now: number): Promise<MoveNodeData[]> {
+  const added = branchNodes(tree, nodeId, branch);
+  await addGapNodes(repos, openingId, added, now);
+  return added;
 }
 
 /** Make the user's move the repertoire move in a position ("Accept my move"). */

@@ -33,7 +33,16 @@ export class Cancelled extends Error {
   }
 }
 
+/** Thrown instead of asking Lichess when the client may only use what is already stored. */
+export class NotCached extends Error {
+  constructor() {
+    super('Not cached');
+  }
+}
+
 export interface ExplorerOptions {
+  /** Never ask Lichess: answer from the stored answers only (used when the user is not signed in). */
+  cacheOnly?: boolean;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   delayMs?: number;
@@ -82,6 +91,7 @@ export class ExplorerClient {
       this.stats.cached++;
       return parseExplorer(hit.body);
     }
+    if (this.opts.cacheOnly) throw new NotCached();
     for (let round = 0; ; round++) {
       this.check();
       const wait = (this.opts.delayMs ?? EXPLORER_DELAY_MS) - (this.now() - this.lastRequestAt);

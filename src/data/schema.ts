@@ -157,6 +157,19 @@ export const MIGRATIONS: string[][] = [
       fetched_at INTEGER NOT NULL
     )`,
   ],
+  // 5: lines the user ended on purpose ("my line stops here"), and how much of the user's games an opening covers
+  [
+    `CREATE TABLE IF NOT EXISTS opening_stop (
+      user_opening_id INTEGER NOT NULL,
+      pos_key TEXT NOT NULL,           -- first four FEN fields: survives renumbering and transpositions
+      PRIMARY KEY (user_opening_id, pos_key)
+    )`,
+    `CREATE TABLE IF NOT EXISTS opening_coverage (
+      user_opening_id INTEGER PRIMARY KEY,
+      coverage REAL NOT NULL,
+      computed_at INTEGER NOT NULL
+    )`,
+  ],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {

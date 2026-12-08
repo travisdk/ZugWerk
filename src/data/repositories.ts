@@ -27,6 +27,10 @@ export interface Settings {
   showEvalBar: boolean;
   /** The player's level, as one of the presets of the repertoire builder. */
   playerLevel: 'beginner' | 'club' | 'strong' | 'expert';
+  /** How thorough built and extended repertoires are (the share of opponents' replies covered). */
+  buildCoverage: 'light' | 'normal' | 'thorough';
+  /** The user has chosen a level and thoroughness once (asked the first time a repertoire is extended). */
+  levelChosen: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -41,6 +45,8 @@ export const DEFAULT_SETTINGS: Settings = {
   tacticsLevel: TACTICS_START_LEVEL,
   showEvalBar: false,
   playerLevel: 'club',
+  buildCoverage: 'normal',
+  levelChosen: false,
 };
 
 export class SettingsRepo {
@@ -436,7 +442,7 @@ export class OpeningRepo {
   }
 
   async remove(id: number): Promise<void> {
-    for (const t of ['move_node', 'review_card', 'review_log', 'learned_line']) {
+    for (const t of ['move_node', 'review_card', 'review_log', 'learned_line', 'opening_stop', 'opening_coverage']) {
       await this.db.execute(`DELETE FROM ${t} WHERE user_opening_id = ?`, [id]);
     }
     await this.db.execute(`DELETE FROM user_opening WHERE id = ?`, [id]);
@@ -467,6 +473,7 @@ export class OpeningRepo {
    * already exist or come earlier in the list.
    */
   async appendNodes(id: number, nodes: MoveNodeData[]): Promise<void> {
+    await this.db.execute(`DELETE FROM opening_coverage WHERE user_opening_id = ?`, [id]); // the tree changed
     await insertRows(
       this.db,
       'move_node',
@@ -480,6 +487,7 @@ export class OpeningRepo {
    * node went (old id -> new id); cards, review history and learned lines follow, those of removed nodes go.
    */
   async rewrite(id: number, tree: OpeningTree, idMap: Map<number, number>): Promise<void> {
+    await this.db.execute(`DELETE FROM opening_coverage WHERE user_opening_id = ?`, [id]); // the tree changed
     const OFFSET = 1_000_000;
     const tables: [string, string][] = [
       ['review_card', 'node_idx'],
@@ -784,6 +792,37 @@ export class ExplorerCacheRepo {
   }
 }
 
+/** Positions where the user's line stops on purpose, and the stored share of games an opening covers. */
+export class ExtendRepo {
+  constructor(private db: SqlDriver) {}
+  async stops(openingId: number): Promise<Set<string>> {
+    const rows = await this.db.select<{ pos_key: string }>(`SELECT pos_key FROM opening_stop WHERE user_opening_id = ?`, [openingId]);
+    return new Set(rows.map((r) => r.pos_key));
+  }
+  async addStop(openingId: number, posKey: string): Promise<void> {
+    await this.db.execute(`INSERT OR IGNORE INTO opening_stop (user_opening_id, pos_key) VALUES (?, ?)`, [openingId, posKey]);
+    await this.clearCoverage(openingId);
+  }
+  async removeStop(openingId: number, posKey: string): Promise<void> {
+    await this.db.execute(`DELETE FROM opening_stop WHERE user_opening_id = ? AND pos_key = ?`, [openingId, posKey]);
+    await this.clearCoverage(openingId);
+  }
+  async setCoverage(openingId: number, coverage: number, now: number): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO opening_coverage (user_opening_id, coverage, computed_at) VALUES (?, ?, ?) ON CONFLICT(user_opening_id) DO UPDATE SET coverage = excluded.coverage, computed_at = excluded.computed_at`,
+      [openingId, coverage, now],
+    );
+  }
+  /** The stored coverage is out of date (the tree changed); it is worked out again the next time. */
+  async clearCoverage(openingId: number): Promise<void> {
+    await this.db.execute(`DELETE FROM opening_coverage WHERE user_opening_id = ?`, [openingId]);
+  }
+  async coverages(): Promise<Map<number, { coverage: number; computedAt: number }>> {
+    const rows = await this.db.select<{ user_opening_id: number; coverage: number; computed_at: number }>(`SELECT * FROM opening_coverage`);
+    return new Map(rows.map((r) => [r.user_opening_id, { coverage: r.coverage, computedAt: r.computed_at }]));
+  }
+}
+
 export class Repos {
   readonly settings: SettingsRepo;
   readonly studies: StudyRepo;
@@ -792,6 +831,7 @@ export class Repos {
   readonly cards: CardRepo;
   readonly puzzles: PuzzleRepo;
   readonly explorerCache: ExplorerCacheRepo;
+  readonly extend: ExtendRepo;
   constructor(readonly db: SqlDriver) {
     this.settings = new SettingsRepo(db);
     this.studies = new StudyRepo(db);
@@ -800,5 +840,6 @@ export class Repos {
     this.cards = new CardRepo(db);
     this.puzzles = new PuzzleRepo(db);
     this.explorerCache = new ExplorerCacheRepo(db);
+    this.extend = new ExtendRepo(db);
   }
 }

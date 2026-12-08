@@ -32,6 +32,8 @@ export interface FindGapsOptions {
   ratings: number[];
   speeds?: string[];
   minProbability?: number;
+  /** Positions (first four FEN fields) where the user ended a line on purpose: they are never gaps. */
+  stops?: Set<string>;
   signal?: { aborted: boolean };
   onProgress?: (checked: number) => void;
 }
@@ -64,6 +66,7 @@ export async function findGaps(tree: OpeningTree, explorer: ExplorerClient, o: F
     queue.sort((a, b) => b.prob - a.prob);
     const { id, prob } = queue.shift()!;
     const node = tree.nodes[id]!;
+    if (o.stops?.has(positionKey(node.fen))) continue;
     if (turnOf(node.fen) === tree.color) {
       if (node.children.length === 0) {
         if (id !== 0 && prob >= min) {
@@ -129,26 +132,30 @@ export async function fillGap(
   }
   const branch = await builder.build({ ...p, startFen: gap.fen, startProbability: gap.probability, maxUserMoves: p.maxUserMoves ?? GAP_FILL_MOVES });
   if (branch.nodes.length <= 1) return []; // no answer could be found (too few games): leave the repertoire as it is
-  // the branch's root stands for the gap position: its children hang below the node we attach to
-  const offset = tree.nodes.length + added.length;
-  const idOf = (b: number) => (b === 0 ? attachTo : offset + b - 1);
-  for (const b of branch.nodes.slice(1)) {
-    added.push({
-      id: idOf(b.id),
-      parent: idOf(b.parent!),
-      ply: ply + b.ply,
-      san: b.san,
-      uci: b.uci,
-      fenBefore: b.fenBefore,
-      fen: b.fen,
-      comment: b.comment,
-      shapes: b.shapes,
-      isUserMove: b.isUserMove,
-      children: b.children.map(idOf),
-      source: b.source,
-    });
-  }
+  added.push(...graftBranch(tree.nodes.length + added.length, attachTo, ply, branch));
   return added;
+}
+
+/**
+ * The nodes of a built branch as nodes of an existing tree. The branch's root stands for a node that already
+ * exists (`attachTo`, at `ply`): the root's children hang below it, and new ids start at `firstId`.
+ */
+export function graftBranch(firstId: number, attachTo: number, ply: number, branch: OpeningTree): MoveNodeData[] {
+  const idOf = (b: number) => (b === 0 ? attachTo : firstId + b - 1);
+  return branch.nodes.slice(1).map((b) => ({
+    id: idOf(b.id),
+    parent: idOf(b.parent!),
+    ply: ply + b.ply,
+    san: b.san,
+    uci: b.uci,
+    fenBefore: b.fenBefore,
+    fen: b.fen,
+    comment: b.comment,
+    shapes: b.shapes,
+    isUserMove: b.isUserMove,
+    children: b.children.map(idOf),
+    source: b.source,
+  }));
 }
 
 /** The tree with the new nodes added (the same as it will look after saving them). */
