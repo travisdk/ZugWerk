@@ -10,6 +10,7 @@ import { buildCatalog, parseTsv } from './core/catalog';
 import { openDriver } from './data/drivers';
 import { runEngineSelftestIfRequested } from './data/selftest';
 import { Repos } from './data/repositories';
+import { EXPLORER_CACHE_DAYS } from './core/explorer';
 import { migrate } from './data/schema';
 import a from './assets/openings/a.tsv?raw';
 import b from './assets/openings/b.tsv?raw';
@@ -29,6 +30,8 @@ async function boot() {
   const db = await openDriver();
   await migrate(db);
   const repos = new Repos(db);
+  // old explorer answers are never read again after 30 days; drop them so the file does not grow for ever
+  void repos.explorerCache.purgeOlderThan(Date.now() - EXPLORER_CACHE_DAYS * 86_400_000).catch(() => undefined);
   const settings = await repos.settings.load();
   const catalog = buildCatalog([a, b, c, d, e].flatMap(parseTsv));
   root.render(
