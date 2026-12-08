@@ -157,3 +157,10 @@ export async function mockExplorerTable(page: Page, answer: (q: { source: 'maste
     return route.fulfill({ status: 200, body: answer({ source, fen: url.searchParams.get('fen')! }), headers: { ...headers, 'content-type': 'application/json' } });
   });
 }
+
+/** After "Add to my openings": a short line shows a receipt first (an offer to build on); carry on to Learn. */
+export async function continueAfterImport(page: Page) {
+  const receipt = page.getByTestId('receipt-continue');
+  await page.getByTestId('learn-board').or(receipt).first().waitFor({ timeout: 15_000 });
+  if (await receipt.isVisible()) await receipt.click();
+}

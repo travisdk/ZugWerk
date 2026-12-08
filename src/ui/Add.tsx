@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { lineText } from '../core/extend';
 import { isAuthRequired, isRateLimited, parseStudyUrl } from '../core/lichess';
 import { parseChapters } from '../core/pgn';
+import { buildLines } from '../core/tree';
+import type { OpeningTree } from '../core/types';
+import type { UserOpeningRow } from '../data/repositories';
 import { importCandidates, prepareCandidates } from '../data/importer';
 import type { ImportCandidate } from '../data/importer';
 import { useApp } from './app';
 import { Page } from './components';
+import { ExtensionBox, loadSuggestion, useSuggestion } from './extendUi';
 
 interface Loaded {
   candidates: ImportCandidate[];
@@ -15,13 +20,15 @@ interface Loaded {
 }
 
 export function AddPage({ prefill }: { prefill?: string }) {
-  const { catalog, repos, api, t, go, bump, reindex } = useApp();
+  const app = useApp();
+  const { catalog, repos, api, t, go, bump, reindex, authState } = app;
   const [text, setText] = useState(prefill ?? '');
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState<Loaded | undefined>();
   const [name, setName] = useState('');
   const [followAsk, setFollowAsk] = useState<{ author: string; next: number } | undefined>();
+  const [receipt, setReceipt] = useState<{ next: number; row: UserOpeningRow; tree: OpeningTree; nodeId: number } | undefined>();
   const seq = useRef(0);
 
   useEffect(() => {
@@ -88,11 +95,41 @@ export function AddPage({ prefill }: { prefill?: string }) {
     bump();
     const next = ids[0];
     if (next === undefined) return;
-    if (loaded.author && !(await repos.authors.isFollowed(loaded.author))) {
+    // a short line, or one that ends where real games go on, gets an offer to build on before the user moves on
+    const offer = await offerFor(next);
+    if (offer) setReceipt({ next, ...offer });
+    else await proceed(next);
+  }
+
+  async function proceed(next: number) {
+    if (loaded?.author && !(await repos.authors.isFollowed(loaded.author))) {
       setFollowAsk({ author: loaded.author, next });
     } else {
       go({ name: 'learn', id: next });
     }
+  }
+
+  /** Looks for an offer in the background of the import, but never keeps the user waiting for long. */
+  async function offerFor(id: number) {
+    try {
+      const row = await repos.openings.get(id);
+      const tree = row ? await repos.openings.getTree(id, row.color) : undefined;
+      const nodeId = tree ? buildLines(tree)[0]?.nodes.at(-1) : undefined;
+      if (!row || !tree || nodeId === undefined) return undefined;
+      const signal = { aborted: false };
+      const found = await Promise.race([
+        loadSuggestion(app, authState.phase === 'in', row, tree, nodeId, signal),
+        new Promise<{ kind: 'idle' }>((r) => setTimeout(() => r({ kind: 'idle' }), 1500)),
+      ]);
+      signal.aborted = true;
+      return found.kind === 'suggest' || found.kind === 'login' ? { row, tree, nodeId } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  if (receipt) {
+    return <Receipt receipt={receipt} onContinue={() => void proceed(receipt.next)} />;
   }
 
   if (followAsk) {
@@ -181,6 +218,38 @@ export function AddPage({ prefill }: { prefill?: string }) {
           </button>
         </section>
       )}
+    </Page>
+  );
+}
+
+/** What the user sees right after an import when the line is short or ends where real games go on. */
+function Receipt({ receipt, onContinue }: { receipt: { next: number; row: UserOpeningRow; tree: OpeningTree; nodeId: number }; onContinue: () => void }) {
+  const { t, go } = useApp();
+  const { row, tree, nodeId, next } = receipt;
+  const ext = useSuggestion(row, tree, nodeId);
+  return (
+    <Page title={t('receiptTitle')} subtitle={row.name}>
+      <div className="panel narrow" data-testid="receipt">
+        <p className="lead" data-testid="receipt-line">
+          {lineText(tree, nodeId)}
+        </p>
+        <ExtensionBox
+          state={ext.state}
+          row={row}
+          tree={tree}
+          onBuild={(n) => go({ name: 'extend', id: next, node: n })}
+          onDismiss={() => {
+            ext.dismiss();
+            onContinue();
+          }}
+          onStop={() => void ext.stop()}
+        />
+        <p className="actions">
+          <button className="btn primary huge" onClick={onContinue} data-testid="receipt-continue">
+            {t('receiptContinue')}
+          </button>
+        </p>
+      </div>
     </Page>
   );
 }

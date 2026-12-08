@@ -1,4 +1,5 @@
 import { AddPage } from './Add';
+import { ExtendPage } from './Extend';
 import { BuildPage } from './BuildGuide';
 import { DrillPage } from './Drill';
 import { GroupPage } from './Group';
@@ -32,6 +33,8 @@ export function Screen({ route }: { route: Route }) {
       return <DrillPage key={route.ids?.join(',') ?? 'all'} ids={route.ids} />;
     case 'build':
       return <BuildPage key={`${route.path?.join('|') ?? ''}|${route.color ?? ''}`} path={route.path} color={route.color} />;
+    case 'extend':
+      return <ExtendPage key={`${route.id}|${route.node}`} id={route.id} node={route.node} />;
     case 'problems':
       return <ProblemsPage />;
     case 'settings':

@@ -58,7 +58,7 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
     return { analyse: (fen, opts) => sharedEngine().analyse(fen, opts), stop: () => sharedEngine().stop(), dispose: () => undefined };
   }, []);
   const makeExplorer = useCallback<AppCtx['makeExplorer']>(
-    (opts) => new ExplorerClient(api, repos.explorerCache, { signal: opts?.signal, onWait: opts?.onWait, ...(testConfig()?.explorerDelayMs !== undefined ? { delayMs: testConfig()!.explorerDelayMs, rateLimitWaitMs: testConfig()!.rateLimitWaitMs } : {}) }),
+    (opts) => new ExplorerClient(api, repos.explorerCache, { signal: opts?.signal, onWait: opts?.onWait, cacheOnly: opts?.cacheOnly, ...(testConfig()?.explorerDelayMs !== undefined ? { delayMs: testConfig()!.explorerDelayMs, rateLimitWaitMs: testConfig()!.rateLimitWaitMs } : {}) }),
     [api, repos],
   );
 

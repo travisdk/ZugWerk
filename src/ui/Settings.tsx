@@ -4,7 +4,8 @@ import { authorUrl } from '../core/lichess';
 import { languages } from '../i18n';
 import type { Lang } from '../i18n';
 import type { Settings } from '../data/repositories';
-import { LEVELS } from '../core/levels';
+import { COVERAGES, LEVELS } from '../core/levels';
+import { COVERAGE_KEY } from './BuildGuide';
 import { LEVEL_KEY } from './levelText';
 import { useApp } from './app';
 import { ExternalLink, Page } from './components';
@@ -122,6 +123,19 @@ export function SettingsPage() {
               {LEVELS.map((l) => (
                 <option key={l.id} value={l.id}>
                   {t(LEVEL_KEY[l.id])} ({l.range})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field-row">
+            <span>
+              {t('coverageSetting')}
+              <small className="muted block">{t('coverageSettingHint')}</small>
+            </span>
+            <select value={settings.buildCoverage} onChange={(e) => void setSetting('buildCoverage', e.target.value as typeof settings.buildCoverage)} data-testid="build-coverage">
+              {COVERAGES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {t(COVERAGE_KEY[c.id].name)} ({Math.round(c.share * 100)} %)
                 </option>
               ))}
             </select>

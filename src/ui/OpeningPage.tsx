@@ -10,6 +10,7 @@ import { ExternalLink, Page, ProgressBar, YouAreIn } from './components';
 import { useAsync } from './hooks';
 import { authorUrl } from '../core/lichess';
 import { GapsSection } from './Gaps';
+import { CoverageSection } from './extendUi';
 
 /** One opening with its three phases: Learn, Drill, Play (later). */
 export function OpeningPage({ id }: { id: number }) {
@@ -95,6 +96,7 @@ export function OpeningPage({ id }: { id: number }) {
               {t('movesLearned', { a: stats?.learned ?? 0, b: stats?.totalMoves ?? 0 })} · {t('memorised', { n: stats?.memorised ?? 0 })}
             </p>
           </section>
+          <CoverageSection row={row} tree={tree} />
           <GapsSection row={row} tree={tree} />
           {row.sourceKind === 'built' && (
             <p className="muted" data-testid="built-badge">

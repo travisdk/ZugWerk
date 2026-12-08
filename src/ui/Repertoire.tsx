@@ -1,6 +1,7 @@
 import { useApp } from './app';
 import { Page } from './components';
 import { OpeningCard } from './OpeningCard';
+import { useCoverageJob } from './extendUi';
 import { useAsync } from './hooks';
 import type { Color } from '../core/types';
 
@@ -9,9 +10,10 @@ export function RepertoirePage() {
   const { repos, settings, t, go, version } = useApp();
   const { data } = useAsync(async () => {
     const now = Date.now();
-    const [rows, stats, newToday] = await Promise.all([repos.openings.list(), repos.openings.stats(now), repos.cards.newStartedToday(now)]);
-    return { rows, stats, newToday };
+    const [rows, stats, newToday, coverages] = await Promise.all([repos.openings.list(), repos.openings.stats(now), repos.cards.newStartedToday(now), repos.extend.coverages()]);
+    return { rows, stats, newToday, coverages };
   }, [version]);
+  useCoverageJob(data?.rows, data?.coverages);
   if (!data) return <main className="page" />;
   const newAllowance = Math.max(0, settings.newPerDay - data.newToday);
 
@@ -43,7 +45,7 @@ export function RepertoirePage() {
             ) : (
               <div className="card-grid mine">
                 {mine.map((o) => (
-                  <OpeningCard key={o.id} o={o} stats={data.stats.get(o.id)} newAllowance={newAllowance} />
+                  <OpeningCard key={o.id} o={o} stats={data.stats.get(o.id)} newAllowance={newAllowance} coverage={data.coverages.get(o.id)?.coverage} />
                 ))}
               </div>
             )}

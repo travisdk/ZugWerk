@@ -7,6 +7,7 @@ import { featuredEntries } from '../core/featured';
 import type { Color } from '../core/types';
 import { useApp } from './app';
 import { MiniBoard } from './components';
+import { isLowCoverage, useCoverageJob } from './extendUi';
 import { useAsync } from './hooks';
 
 interface CatalogCard {
@@ -24,15 +25,16 @@ export function Home() {
 
   const { data } = useAsync(async () => {
     const now = Date.now();
-    const [rows, stats, newToday, problems, dueTactics, tacticsDone] = await Promise.all([
+    const [rows, stats, newToday, problems, dueTactics, tacticsDone, coverages] = await Promise.all([
       repos.openings.list(),
       repos.openings.stats(now),
       repos.cards.newStartedToday(now),
       repos.cards.problemCount(),
       repos.puzzles.dueCount(now),
       repos.puzzles.reviewsToday(now),
+      repos.extend.coverages(),
     ]);
-    return { rows, stats, newToday, problems, dueTactics, tacticsDone };
+    return { rows, stats, newToday, problems, dueTactics, tacticsDone, coverages };
   }, [version]);
 
   const boost = new Set(featuredEntries.map((e) => pathKey(e.path)));
@@ -122,7 +124,9 @@ export function Home() {
     </section>
   );
 
+  useCoverageJob(data?.rows, data?.coverages);
   if (data === undefined) return <main className="page" />;
+  const extendable = data.rows.filter((r) => isLowCoverage(data.coverages.get(r.id)?.coverage)).length;
 
   return (
     <main className="page">
@@ -145,6 +149,11 @@ export function Home() {
             <button className="link-button" onClick={() => go({ name: 'repertoire' })} data-testid="open-repertoire">
               {t('openRepertoire')}
             </button>
+            {extendable > 0 && (
+              <button className="link-button" onClick={() => go({ name: 'repertoire' })} data-testid="home-extend">
+                {t('homeExtend', { n: extendable })}
+              </button>
+            )}
           </div>
           {todays === 0 && <div className="muted hint">{t('nothingDue')}</div>}
           {data.problems > 0 && (

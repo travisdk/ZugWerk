@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { SIMPLE_WHITE_PGN } from '../tests/fixtures/pgn';
-import { SAN_SQUARES, mockNetwork, playMove } from './helpers';
+import { SAN_SQUARES, continueAfterImport, mockNetwork, playMove } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await mockNetwork(page);
@@ -205,6 +205,7 @@ test('problem children list and review in Learn', async ({ page }) => {
   await page.getByTestId('nav-add').click();
   await page.getByTestId('add-input').fill(SIMPLE_WHITE_PGN);
   await page.getByTestId('add-confirm').click();
+  await continueAfterImport(page);
   await expect(page.getByTestId('learn-board')).toBeVisible();
   for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('line-done')).toBeVisible();
@@ -214,7 +215,7 @@ test('problem children list and review in Learn', async ({ page }) => {
     await z.repos.db.execute('UPDATE review_card SET fails = 4 WHERE node_idx = 1');
     z.bump();
   });
-  await expect(page.getByRole('button', { name: '1 problem moves' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 problem move' })).toBeVisible();
   await page.getByTestId('nav-problems').click();
   await expect(page.getByTestId('problems')).toContainText('e4');
   await page.getByTestId('problem-learn').click();

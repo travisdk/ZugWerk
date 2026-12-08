@@ -5,6 +5,7 @@ import type { DrillOpening, SessionSummary } from '../core/drill';
 import { useApp } from './app';
 import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
+import { isLowCoverage } from './extendUi';
 import { useAsync, useKeys } from './hooks';
 import { DueTactics } from './Tactics';
 import { tacticsQuota } from '../core/puzzle';
@@ -303,7 +304,13 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
 }
 
 function Summary({ summary, openings, onHome, tactics, onTactics }: { summary: SessionSummary; openings: Map<number, DrillOpening>; onHome: () => void; tactics: number; onTactics?: () => void }) {
-  const { t, go } = useApp();
+  const { t, go, repos } = useApp();
+  const { data: coverages } = useAsync(() => repos.extend.coverages(), []);
+  // one friendly line when an opening that was just practised covers little of the user's games
+  const thin = [...openings.entries()]
+    .map(([id, o]) => ({ id, name: o.name, coverage: coverages?.get(id)?.coverage }))
+    .filter((o) => isLowCoverage(o.coverage))
+    .sort((a, b) => a.coverage! - b.coverage!)[0];
   const pct = summary.total ? Math.round((summary.correct / summary.total) * 100) : 0;
   return (
     <Page title={t('summaryTitle')}>
@@ -337,6 +344,14 @@ function Summary({ summary, openings, onHome, tactics, onTactics }: { summary: S
               })}
             </ul>
           </>
+        )}
+        {thin && (
+          <p className="muted" data-testid="drill-extend">
+            {t('drillExtend', { name: thin.name, pct: Math.round(thin.coverage! * 100) })}{' '}
+            <button className="link-button" onClick={() => go({ name: 'opening', id: thin.id })} data-testid="drill-extend-link">
+              {t('coverBuildMore')}
+            </button>
+          </p>
         )}
         {onTactics && (
           <button className="btn primary huge" onClick={onTactics} data-testid="continue-tactics">

@@ -272,7 +272,7 @@ test('tactics: failed puzzles come back in "Train now", a few a day', async ({ p
   await playSolution(page, again.color, again.solution);
   await expect(page.getByTestId('puzzle-result')).toHaveAttribute('data-outcome', 'clean');
   await page.getByTestId('puzzle-next').click();
-  await expect(page.getByTestId('tactics-summary')).toContainText('1 of 1 puzzles solved without a mistake');
+  await expect(page.getByTestId('tactics-summary')).toContainText('1 of 1 puzzle solved without a mistake');
   await page.getByTestId('summary-done').click();
   await expect(page.getByTestId('repertoire-empty')).toBeVisible(); // nothing due, and still no opening
 });

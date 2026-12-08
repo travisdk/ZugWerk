@@ -8,6 +8,7 @@ import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
 import { AboutPosition } from './AboutPosition';
 import { EvalBar } from './EvalBar';
+import { ExtensionBox, useSuggestion } from './extendUi';
 import { SOURCE_KEY } from './sourceText';
 import { useAsync, useKeys } from './hooks';
 import { sounds, setSoundEnabled } from './sound';
@@ -119,6 +120,9 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atEnd, lineIdx, furthest]);
 
+  // at the end of a line that real games go on from: offer to build on (in the background, never in the way)
+  const ext = useSuggestion(row, tree, nodes.at(-1), atEnd && furthest >= nodes.length);
+
   useKeys({ ArrowRight: forward, Enter: forward, ' ': forward, ArrowLeft: backward, Home: () => setStep(0), Escape: onDone }, [forward, backward, onDone]);
 
   if (!line) return <Page title={row.name}>{<p className="muted">{t('emptyOpening')}</p>}</Page>;
@@ -179,9 +183,10 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
             <div className="line-done" data-testid="line-done">
               <strong>{t('lineDone')}</strong>
               {addedNow !== null && addedNow > 0 && <span> {t('cardsAdded', { n: addedNow })}</span>}
-              {learnedLines.size >= lines.length && <div>{t('allLinesDone')}</div>}
+              {learnedLines.size >= lines.length && ext.state.kind === 'idle' && !ext.loading && <div>{t('allLinesDone')}</div>}
             </div>
           )}
+          {atEnd && <ExtensionBox state={ext.state} row={row} tree={tree} onBuild={(n) => go({ name: 'extend', id, node: n })} onDismiss={ext.dismiss} onStop={() => void ext.stop()} />}
 
           <div className="nav-buttons">
             <button className="btn huge" onClick={backward} disabled={step === 0} aria-label={t('back')} data-testid="learn-back">

@@ -294,3 +294,9 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 /* Gaps */
 .gap-list { list-style: none; padding: 0; margin: 0.6rem 0; display: grid; gap: 0.5rem; }
 .gap-item { display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: 0.7rem 0.9rem; border: 1px solid var(--line, #d8d4cb); border-radius: 12px; background: var(--surface); }
+
+/* Suggestions to build on */
+.extend-box { margin: 0.8rem 0; padding: 0.9rem 1.1rem; border: 1px solid var(--accent, #3d7a58); border-left-width: 5px; border-radius: 12px; background: var(--surface); }
+.extend-box p { margin: 0.35rem 0; }
+.extend-box .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 0.7rem; }
+.badge-extend { display: inline-block; margin: 0.25rem 0; padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.8rem; background: color-mix(in srgb, var(--accent, #3d7a58) 14%, transparent); color: var(--accent, #3d7a58); }

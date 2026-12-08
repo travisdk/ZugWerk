@@ -172,16 +172,20 @@ export interface ExtendParams extends Pick<BuildParams, 'coverage' | 'ratings' |
 
 /** Build a branch below an end position, with the same move choice as the repertoire builder. */
 export async function buildFrom(tree: OpeningTree, nodeId: number, probability: number, builder: RepertoireBuilder, p: ExtendParams): Promise<BuiltTree> {
-  const node = tree.nodes[nodeId]!;
+  return builder.build(extendParams(tree, nodeId, probability, p));
+}
+
+/** The builder's parameters for building below a node (also needed to swap a move in the preview). */
+export function extendParams(tree: OpeningTree, nodeId: number, probability: number, p: ExtendParams): BuildParams {
   const depth = userDepth(tree, nodeId);
-  return builder.build({
+  return {
     ...p,
-    startFen: node.fen,
+    startFen: tree.nodes[nodeId]!.fen,
     startProbability: probability,
     startDepth: depth,
     maxUserMoves: Math.min(MAX_USER_MOVES, depth + EXTEND_USER_MOVES),
     base: tree,
-  });
+  };
 }
 
 /** The new nodes of a built branch as nodes of the existing tree (ids continue the tree's numbering). */

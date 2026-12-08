@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Cancelled } from '../core/explorer';
 import { applyAdded, fillAll, fillGap, findGaps } from '../core/gaps';
 import type { Gap } from '../core/gaps';
-import { DEFAULT_SPEEDS, levelOf } from '../core/levels';
 import { isAuthRequired } from '../core/lichess';
 import { RepertoireBuilder } from '../core/repertoireBuilder';
 import type { OpeningTree } from '../core/types';
@@ -11,15 +10,13 @@ import { addGapNodes, parseBuildChoices } from '../data/builtRepertoire';
 import type { UserOpeningRow } from '../data/repositories';
 import { loadWikiIndex } from '../data/wikibooks';
 import { useApp } from './app';
+import { levelFor } from './extendUi';
 
 /** "Gaps in your repertoire": positions that come up often at the player's level where the repertoire has no answer. */
 export function GapsSection({ row, tree }: { row: UserOpeningRow; tree: OpeningTree }) {
   const { settings, t, auth, authState, makeExplorer, engine, repos, bump } = useApp();
   const choices = parseBuildChoices(row.buildOpts);
-  const level = levelOf(settings.playerLevel);
-  const ratings = choices?.ratings ?? level.ratings;
-  const speeds = choices?.speeds ?? DEFAULT_SPEEDS;
-  const range = choices ? `${Math.min(...ratings)}+` : level.range;
+  const { ratings, speeds, range } = levelFor(row, settings);
   const [phase, setPhase] = useState<'idle' | 'searching' | 'done' | 'error'>('idle');
   const [checked, setChecked] = useState(0);
   const [gaps, setGaps] = useState<Gap[]>([]);
@@ -38,7 +35,8 @@ export function GapsSection({ row, tree }: { row: UserOpeningRow; tree: OpeningT
     setChecked(0);
     setMessage(undefined);
     try {
-      const found = await findGaps(current.current, makeExplorer({ signal: signal.current }), { ratings, speeds, signal: signal.current, onProgress: setChecked });
+      const stops = await repos.extend.stops(row.id);
+      const found = await findGaps(current.current, makeExplorer({ signal: signal.current }), { ratings, speeds, stops, signal: signal.current, onProgress: setChecked });
       setGaps(found);
       setPhase('done');
     } catch (e) {

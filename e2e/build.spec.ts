@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { mockEngine, mockExplorerTable, mockNetwork, playMove, SAN_SQUARES } from './helpers';
+import { continueAfterImport, mockEngine, mockExplorerTable, mockNetwork, playMove, SAN_SQUARES } from './helpers';
 import { explorerAnswers, fenAfter, stat } from '../tests/mockExplorer';
 import type { ExplorerTable } from '../tests/mockExplorer';
 
@@ -212,6 +212,7 @@ test('"Find gaps": lists what is missing with how often it happens, and fills it
   await page.getByTestId('add-input').fill('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3');
   await expect(page.getByTestId('add-preview')).toBeVisible();
   await page.getByTestId('add-confirm').click();
+  await continueAfterImport(page);
   await expect(page.getByTestId('learn-board')).toBeVisible();
   await page.getByTestId('nav-repertoire').click();
   await page.getByTestId('rep-white').locator('.card').first().click();
@@ -239,7 +240,7 @@ test('"Find gaps": lists what is missing with how often it happens, and fills it
 
   // fill one gap: the master games' favourite answer is added and gets a card
   await page.getByTestId('gap-fill').first().click();
-  await expect(page.getByTestId('gaps-message')).toHaveText('Added 1 moves. They come up in Train.', { timeout: 20_000 });
+  await expect(page.getByTestId('gaps-message')).toHaveText('Added 1 move. It comes up in Train.', { timeout: 20_000 });
   await expect(page.getByTestId('gap')).toHaveCount(count - 1);
   await expect.poll(async () => (await stats()).learned).toBe(before.learned + 1);
 

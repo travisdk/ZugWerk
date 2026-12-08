@@ -1,9 +1,10 @@
 import type { OpeningStats, UserOpeningRow } from '../data/repositories';
 import { useApp } from './app';
 import { ProgressBar } from './components';
+import { isLowCoverage } from './extendUi';
 
 /** One of the user's openings, with progress and a Learn / Train button. */
-export function OpeningCard({ o, stats, newAllowance }: { o: UserOpeningRow; stats?: OpeningStats; newAllowance: number }) {
+export function OpeningCard({ o, stats, newAllowance, coverage }: { o: UserOpeningRow; stats?: OpeningStats; newAllowance: number; coverage?: number }) {
   const { t, go } = useApp();
   const trainable = (stats?.dueToday ?? 0) + Math.min(stats?.newCards ?? 0, newAllowance);
   return (
@@ -14,6 +15,11 @@ export function OpeningCard({ o, stats, newAllowance }: { o: UserOpeningRow; sta
           {o.name}
         </div>
         {o.author && <div className="card-sub">{t('by', { author: o.author })}</div>}
+        {isLowCoverage(coverage) && (
+          <div className="badge-extend" data-testid="can-extend">
+            {t('canExtend')}
+          </div>
+        )}
         <ProgressBar value={stats && stats.totalMoves ? stats.memorised / stats.totalMoves : 0} label={t('progress')} />
         <div className="card-meta">
           <span>{t('movesLearned', { a: stats?.learned ?? 0, b: stats?.totalMoves ?? 0 })}</span>

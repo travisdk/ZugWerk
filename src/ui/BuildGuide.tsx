@@ -24,7 +24,7 @@ import { LEVEL_KEY } from './levelText';
 import { SOURCE_KEY } from './sourceText';
 
 const STEPS = 4;
-const COVERAGE_KEY: Record<CoverageId, { name: Key; hint: Key }> = {
+export const COVERAGE_KEY: Record<CoverageId, { name: Key; hint: Key }> = {
   light: { name: 'coverageLight', hint: 'coverageLightHint' },
   normal: { name: 'coverageNormal', hint: 'coverageNormalHint' },
   thorough: { name: 'coverageThorough', hint: 'coverageThoroughHint' },
@@ -40,7 +40,7 @@ export function BuildPage({ path: initialPath, color: initialColor }: { path?: s
   const group: CatalogGroup | undefined = path ? getGroup(catalog, path) : undefined;
   const [color, setColor] = useState<Color>(initialColor ?? (group ? suggestColor(group.opening) : 'white'));
   const [step, setStep] = useState(1);
-  const [coverage, setCoverage] = useState<CoverageId>('normal');
+  const [coverage, setCoverage] = useState<CoverageId>(settings.buildCoverage);
   const [speeds, setSpeeds] = useState<string[]>(DEFAULT_SPEEDS);
   const [base, setBase] = useState<Base | undefined>();
   const [phase, setPhase] = useState<Phase>('steps');
@@ -383,7 +383,7 @@ function StartStep({ path, color, base, onChange }: { path: string[]; color: Col
 
 const moveLabel = (n: BuiltNode) => (n.ply % 2 === 1 ? `${(n.ply + 1) / 2}. ${n.san}` : `${n.ply / 2}…${n.san}`);
 
-function TreeView({ tree, id, busy, onRemove, onSwap }: { tree: BuiltTree; id: number; busy: boolean; onRemove: (id: number) => void; onSwap: (id: number, c: Candidate) => void }) {
+export function TreeView({ tree, id, busy, onRemove, onSwap }: { tree: BuiltTree; id: number; busy: boolean; onRemove: (id: number) => void; onSwap: (id: number, c: Candidate) => void }) {
   const { t } = useApp();
   const node = tree.nodes[id]!;
   if (node.children.length === 0) return null;

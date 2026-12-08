@@ -20,7 +20,7 @@ export interface AppCtx {
   /** The built-in chess engine (analysis only; never talks to the user in engine terms). */
   engine: Engine;
   /** A fresh explorer client (cache in the database, one request at a time) for one piece of work; pass a signal to allow cancelling. */
-  makeExplorer: (opts?: { signal?: { aborted: boolean }; onWait?: (ms: number) => void }) => ExplorerClient;
+  makeExplorer: (opts?: { signal?: { aborted: boolean }; onWait?: (ms: number) => void; cacheOnly?: boolean }) => ExplorerClient;
   /** Lichess login. `authState` re-renders on change; `auth` has the actions. */
   auth: LichessAuth;
   authState: AuthState;
