@@ -73,6 +73,11 @@ function setup(reply: (authorizeUrl: URL) => CallbackResult | Error = (u) => ({ 
   return { auth, http, meta, secrets, opened, loopback };
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
+/** PKCE hashing is genuinely async, so wait for a condition instead of a fixed number of ticks. */
+async function until(cond: () => unknown) {
+  for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 5));
+  expect(cond()).toBeTruthy();
+}
 
 describe('PKCE', () => {
   it('matches the RFC 7636 test vector', async () => {
@@ -170,7 +175,7 @@ describe('login', () => {
     t.loopback.wait = () => new Promise((r) => (release = r));
     await t.auth.init();
     const p = t.auth.login();
-    await tick();
+    await until(() => release);
     expect(t.auth.state.phase).toBe('signing-in');
     await t.auth.cancelLogin();
     expect(t.loopback.cancelled).toBe(1);
