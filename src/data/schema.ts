@@ -113,6 +113,8 @@ export const MIGRATIONS: string[][] = [
       PRIMARY KEY (user_opening_id, leaf_idx)
     )`,
   ],
+  // 2: count failed indexing attempts so a broken study is retried only a few times
+  [`ALTER TABLE study ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {

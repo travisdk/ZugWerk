@@ -137,6 +137,32 @@ export class LichessApi {
   }
 }
 
+/**
+ * White wins, draws and black wins of a move as whole percentages that always add up to 100
+ * (largest-remainder rounding). A move with no games gives 0, 0, 0.
+ */
+export function outcomeShares(m: { white: number; draws: number; black: number }): [number, number, number] {
+  const parts = [m.white, m.draws, m.black].map((n) => Math.max(0, n));
+  const total = parts[0]! + parts[1]! + parts[2]!;
+  if (total === 0) return [0, 0, 0];
+  const exact = parts.map((n) => (n / total) * 100);
+  const floor = exact.map(Math.floor);
+  let left = 100 - floor.reduce((a, b) => a + b, 0);
+  const order = [0, 1, 2].sort((i, j) => exact[j]! - floor[j]! - (exact[i]! - floor[i]!));
+  for (const i of order) {
+    if (left <= 0) break;
+    floor[i]!++;
+    left--;
+  }
+  return [floor[0]!, floor[1]!, floor[2]!];
+}
+
+/** Bar length in percent: the most played move fills the row, others in proportion (never thinner than a sliver you can see). */
+export function barScale(total: number, maxTotal: number): number {
+  if (maxTotal <= 0 || total <= 0) return 0;
+  return Math.min(100, Math.max(6, Math.round((total / maxTotal) * 100)));
+}
+
 export function parseExplorer(json: string): ExplorerResult {
   const j = JSON.parse(json) as {
     white?: number;

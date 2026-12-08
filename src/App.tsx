@@ -4,6 +4,7 @@ import { loadCuratedAuthors } from './core/authors';
 import type { Catalog } from './core/catalog';
 import { Indexer } from './core/indexer';
 import type { IndexProgress } from './core/indexer';
+import type { IndexPhase } from './core/priority';
 import { LichessApi } from './core/lichess';
 import { createAuth } from './data/authEnv';
 import { createHttp } from './data/http';
@@ -21,6 +22,7 @@ import { setSoundEnabled } from './ui/sound';
 interface TestConfig {
   startDelayMs?: number;
   indexerDelayMs?: number;
+  rateLimitWaitMs?: number;
   /** Pretend the browser sign-in succeeded (no real Lichess in tests). */
   fakeLogin?: boolean;
 }
@@ -32,6 +34,9 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
   const [version, setVersion] = useState(0);
   const [indexing, setIndexing] = useState<IndexProgress | null>(null);
   const [reindexKey, setReindexKey] = useState(0);
+  const [indexPhase, setIndexPhase] = useState<IndexPhase>('waiting');
+  const focusRef = useRef<string[] | undefined>(undefined);
+  const setIndexFocus = useCallback((path: string[] | undefined) => void (focusRef.current = path), []);
   const http = useMemo(() => createHttp(), []);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -71,7 +76,18 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
   // Background indexing: never blocks, resumes where it left off, stops when the app closes.
   useEffect(() => {
     const signal = { aborted: false };
+    let bumpTimer: ReturnType<typeof setTimeout> | undefined;
+    // New studies show up on the page as they are found, but at most a few times a second
+    const bumpSoon = () => {
+      if (bumpTimer || signal.aborted) return;
+      bumpTimer = setTimeout(() => {
+        bumpTimer = undefined;
+        if (!signal.aborted) setVersion((v) => v + 1);
+      }, 800);
+    };
+    setIndexPhase('waiting');
     const timer = setTimeout(async () => {
+      setIndexPhase('running');
       try {
         const list = await loadCuratedAuthors(http, CURATED_AUTHORS_URL, bundledAuthors as never);
         await repos.authors.syncCurated(list.authors, Date.now());
@@ -80,7 +96,10 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
         const indexer = new Indexer(api, repos.studies, catalog, {
           signal,
           onProgress: (p) => !signal.aborted && setIndexing(p),
+          onStudyDone: bumpSoon,
+          focus: () => focusRef.current,
           delayMs: testConfig()?.indexerDelayMs,
+          rateLimitWaitMs: testConfig()?.rateLimitWaitMs,
         });
         await indexer.runAll(names);
       } catch {
@@ -88,6 +107,7 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
       } finally {
         if (!signal.aborted) {
           setIndexing(null);
+          setIndexPhase('settled');
           setVersion((v) => v + 1);
         }
       }
@@ -95,10 +115,11 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
     return () => {
       signal.aborted = true;
       clearTimeout(timer);
+      clearTimeout(bumpTimer);
     };
   }, [api, catalog, http, repos, reindexKey, settings.indexCurated]);
 
-  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, auth, authState, route, go, back, version, bump, indexing, reindex };
+  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, auth, authState, route, go, back, version, bump, indexing, indexPhase, setIndexFocus, reindex };
   const nav = (name: Route['name'], label: string, extra?: string) => (
     <button className={`nav-item ${route.name === name ? 'active' : ''}`} onClick={() => go({ name } as Route)} data-testid={`nav-${name}`}>
       {label}

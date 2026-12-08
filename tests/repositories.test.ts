@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DrillSession, findProblems, planDrill } from '../src/core/drill';
 import { Indexer } from '../src/core/indexer';
+import { INDEXER_MAX_STUDY_ATTEMPTS } from '../src/core/config';
 import { LichessApi } from '../src/core/lichess';
 import { buildTree, parseChapters } from '../src/core/pgn';
 import { buildLines, userMoves } from '../src/core/tree';
@@ -33,7 +34,7 @@ describe('schema and settings', () => {
     await migrate(repos.db);
     await migrate(repos.db);
     const v = await repos.db.select<{ value: string }>(`SELECT value FROM meta WHERE key='schema_version'`);
-    expect(v[0]!.value).toBe('1');
+    expect(v[0]!.value).toBe('2');
   });
   it('returns defaults and stores overrides', async () => {
     const s = await repos.settings.load();
@@ -168,7 +169,7 @@ describe('authors and the study index in SQLite', () => {
     });
     const indexer = new Indexer(new LichessApi(http), repos.studies, catalog, { sleep: async () => {}, delayMs: 0, now: () => NOW });
     await indexer.runAuthor('testauthor');
-    expect(await repos.studies.progress()).toEqual({ ready: 1, total: 1 });
+    expect(await repos.studies.progress()).toEqual({ ready: 1, pending: 0, failed: 0, total: 1 });
     const adv = catalog.openings.find((o) => o.name === 'Caro-Kann Defense: Advance Variation')!;
     const found = await repos.studies.chaptersForOpenings([adv.id, 'nope']);
     expect(found.map((c) => c.name)).toEqual(['Advance']);
@@ -180,6 +181,17 @@ describe('authors and the study index in SQLite', () => {
     await indexer.runAuthor('testauthor');
     expect(http.count('GET', 'AAAAAAAA.pgn')).toBe(1);
     await repos.studies.removeAuthorStudies('testauthor');
-    expect(await repos.studies.progress()).toEqual({ ready: 0, total: 0 });
+    expect(await repos.studies.progress()).toEqual({ ready: 0, pending: 0, failed: 0, total: 0 });
+  });
+
+  it('retries failed studies only under the cap, and does not count them as still pending', async () => {
+    const row = (id: string, state: 'pending' | 'ready' | 'failed', attempts: number) => ({
+      id, author: 'a', title: id, updatedAt: 1, lastModified: null, state, chapterCount: 0, attempts,
+    });
+    for (const r of [row('PPPPPPPP', 'pending', 0), row('FAIL1111', 'failed', 1), row('FAIL2222', 'failed', INDEXER_MAX_STUDY_ATTEMPTS), row('READY111', 'ready', 0)]) await repos.studies.putStudy(r);
+    expect((await repos.studies.pendingStudies()).map((s) => s.id).sort()).toEqual(['FAIL1111', 'PPPPPPPP']);
+    expect((await repos.studies.pendingStudies('A')).length).toBe(2); // author match ignores case
+    expect(await repos.studies.progress()).toEqual({ ready: 1, pending: 1, failed: 2, total: 4 });
+    expect((await repos.studies.getStudy('FAIL2222'))!.attempts).toBe(INDEXER_MAX_STUDY_ATTEMPTS);
   });
 });

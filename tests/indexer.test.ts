@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { INDEXER_MAX_RATE_LIMIT_ROUNDS, INDEXER_MAX_STUDY_ATTEMPTS } from '../src/core/config';
 import { Indexer } from '../src/core/indexer';
 import { LichessApi } from '../src/core/lichess';
 import { CARO_STUDY_PGN } from './fixtures/pgn';
@@ -132,5 +133,112 @@ describe('background indexer', () => {
     await ix.runAuthor('a');
     expect(store.studies.get('AAAAAAAA')!.state).toBe('failed');
     expect(store.studies.get('ZZZZZZZZ')!.state).toBe('ready');
+  });
+
+  it('tries a failed study again on the next run, but gives up quietly after the cap', async () => {
+    const http = new MockHttp();
+    http.routes.push((_m, url) => {
+      if (url.includes('/by/')) return res(200, '{"id":"AAAAAAAA","name":"Broken","createdAt":1,"updatedAt":1}\n');
+      return res(500);
+    });
+    const store = new MemoryIndexStore();
+    const ix = new Indexer(new LichessApi(http), store, realCatalog(), { sleep: async () => {}, delayMs: 0 });
+    for (let run = 1; run <= INDEXER_MAX_STUDY_ATTEMPTS; run++) {
+      await ix.runAll(['a']);
+      expect(store.studies.get('AAAAAAAA')).toMatchObject({ state: 'failed', attempts: run }); // once per run, not in a loop
+    }
+    const exports = http.count('GET', 'AAAAAAAA.pgn');
+    expect(exports).toBe(INDEXER_MAX_STUDY_ATTEMPTS);
+    await ix.runAll(['a']);
+    await ix.runAll(['a']);
+    expect(http.count('GET', 'AAAAAAAA.pgn')).toBe(exports); // ignored from now on
+  });
+
+  it('a study that changed on Lichess gets a fresh start even after giving up', async () => {
+    let updated = 1;
+    let broken = true;
+    const http = new MockHttp();
+    http.routes.push((_m, url) => {
+      if (url.includes('/by/')) return res(200, `{"id":"AAAAAAAA","name":"S","createdAt":1,"updatedAt":${updated}}\n`);
+      return broken ? res(500) : res(200, CARO_STUDY_PGN, { 'last-modified': 'x' });
+    });
+    const store = new MemoryIndexStore();
+    let t = 0;
+    const ix = new Indexer(new LichessApi(http), store, realCatalog(), { sleep: async () => {}, delayMs: 0, now: () => t });
+    for (let i = 0; i < INDEXER_MAX_STUDY_ATTEMPTS + 1; i++) await ix.runAll(['a']);
+    expect(store.studies.get('AAAAAAAA')!.state).toBe('failed');
+    broken = false;
+    updated = 2;
+    t += 13 * 3600_000;
+    await ix.runAll(['a']);
+    expect(store.studies.get('AAAAAAAA')).toMatchObject({ state: 'ready', attempts: 0 });
+  });
+
+  it('waits out a rate limit and carries on in the same session, across authors', async () => {
+    const http = new MockHttp();
+    let limits = 2; // two 429s in a row: more than the single wait inside one call
+    http.routes.push((_m, url) => {
+      if (url.includes('/by/a')) return res(200, '{"id":"AAAAAAAA","name":"One","createdAt":1,"updatedAt":1}\n');
+      if (url.includes('/by/b')) return res(200, '{"id":"BBBBBBBB","name":"Two","createdAt":1,"updatedAt":1}\n');
+      if (url.includes('AAAAAAAA.pgn') && limits-- > 0) return res(429);
+      return res(200, '[Event "x"]\n\n*\n', { 'last-modified': 'x' });
+    });
+    const store = new MemoryIndexStore();
+    const sleeps: number[] = [];
+    let waits = 0;
+    const ix = new Indexer(new LichessApi(http), store, realCatalog(), {
+      sleep: async (ms) => void sleeps.push(ms),
+      delayMs: 5,
+      rateLimitWaitMs: 60_000,
+      onWait: () => waits++,
+    });
+    await ix.runAll(['a', 'b']);
+    expect([...store.studies.values()].map((s) => s.state)).toEqual(['ready', 'ready']);
+    expect(sleeps.filter((s) => s === 60_000).length).toBe(2);
+    expect(waits).toBe(1);
+  });
+
+  it('gives up for this session when Lichess keeps saying 429', async () => {
+    const http = new MockHttp();
+    http.routes.push(() => res(429));
+    const store = new MemoryIndexStore();
+    const ix = new Indexer(new LichessApi(http), store, realCatalog(), { sleep: async () => {}, delayMs: 0 });
+    await ix.runAll(['a']);
+    expect(store.studies.size).toBe(0);
+    expect(http.calls.length).toBeLessThanOrEqual(INDEXER_MAX_RATE_LIMIT_ROUNDS * 2);
+  });
+
+  it('does the studies of the opening in focus first, whichever author wrote them', async () => {
+    const http = new MockHttp();
+    http.routes.push((_m, url) => {
+      if (url.includes('/by/a')) return res(200, '{"id":"AAAAAAAA","name":"The French Defence","createdAt":1,"updatedAt":9}\n{"id":"CCCCCCCC","name":"Sicilian Najdorf","createdAt":1,"updatedAt":8}\n');
+      if (url.includes('/by/b')) return res(200, '{"id":"BBBBBBBB","name":"Caro Kann: Advance Variation","createdAt":1,"updatedAt":1}\n');
+      return res(200, '[Event "x"]\n\n*\n', { 'last-modified': 'x' });
+    });
+    const store = new MemoryIndexStore();
+    const done: string[] = [];
+    let focus: string[] | undefined = ['Caro-Kann Defense', 'Advance Variation'];
+    const ix = new Indexer(new LichessApi(http), store, realCatalog(), {
+      sleep: async () => {},
+      delayMs: 0,
+      focus: () => focus,
+      onStudyDone: (s) => {
+        done.push(s.id);
+        focus = ['Sicilian Defense']; // the user navigates while indexing: priorities follow
+      },
+    });
+    await ix.runAll(['a', 'b']);
+    expect(done).toEqual(['BBBBBBBB', 'CCCCCCCC', 'AAAAAAAA']);
+  });
+
+  it('only indexes studies of the authors it was asked for', async () => {
+    const http = new MockHttp();
+    http.routes.push((_m, url) => (url.includes('/by/') ? res(200, '{"id":"AAAAAAAA","name":"x","createdAt":1,"updatedAt":1}\n') : res(200, '[Event "x"]\n\n*\n', { 'last-modified': 'x' })));
+    const store = new MemoryIndexStore();
+    await store.putStudy({ id: 'OLDOLDOL', author: 'unfollowed', title: 'x', updatedAt: 1, lastModified: null, state: 'pending', chapterCount: 0, attempts: 0 });
+    const ix = new Indexer(new LichessApi(http), store, realCatalog(), { sleep: async () => {}, delayMs: 0 });
+    await ix.runAll(['a']);
+    expect(store.studies.get('OLDOLDOL')!.state).toBe('pending');
+    expect(store.studies.get('AAAAAAAA')!.state).toBe('ready');
   });
 });

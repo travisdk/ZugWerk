@@ -1,4 +1,5 @@
 import type { HttpClient, HttpResponse } from '../src/core/lichess';
+import { INDEXER_MAX_STUDY_ATTEMPTS } from '../src/core/config';
 import type { ChapterRow, IndexStore, StudyRow } from '../src/core/indexer';
 
 export function res(status: number, body = '', headers: Record<string, string> = {}): HttpResponse {
@@ -36,8 +37,10 @@ export class MemoryIndexStore implements IndexStore {
   async putStudy(row: StudyRow) {
     this.studies.set(row.id, { ...row });
   }
-  async pendingStudies(author: string) {
-    return [...this.studies.values()].filter((s) => s.author === author && s.state !== 'ready');
+  async pendingStudies(author?: string) {
+    return [...this.studies.values()]
+      .filter((s) => (author === undefined || s.author === author) && (s.state === 'pending' || (s.state === 'failed' && s.attempts < INDEXER_MAX_STUDY_ATTEMPTS)))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
   }
   async replaceChapters(studyId: string, chapters: ChapterRow[]) {
     this.chapters.set(studyId, chapters);

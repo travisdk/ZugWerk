@@ -27,3 +27,8 @@ export const INDEXER_DELAY_MS = 1500;
 export const INDEXER_RATE_LIMIT_WAIT_MS = 65_000;
 export const INDEXER_MAX_STUDIES_PER_AUTHOR = 150;
 export const INDEXER_MAX_CHAPTERS_PER_STUDY = 200;
+
+/** A study that failed to index is tried again on later runs, at most this many times in total. */
+export const INDEXER_MAX_STUDY_ATTEMPTS = 3;
+/** How many times in a row one run waits out a rate limit before giving up until the next start. */
+export const INDEXER_MAX_RATE_LIMIT_ROUNDS = 5;

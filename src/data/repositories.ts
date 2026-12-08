@@ -1,4 +1,5 @@
 import { DEFAULT_NEW_PER_DAY, DEFAULT_RETENTION, PROBLEM_FAIL_COUNT, studyUrlBase } from './constants';
+import { INDEXER_MAX_STUDY_ATTEMPTS } from '../core/config';
 import type { SqlDriver, SqlValue } from './driver';
 import type { ChapterRow, IndexStore, StudyRow } from '../core/indexer';
 import type { DrillCard, DrillOpening, ReviewRecord } from '../core/drill';
@@ -95,18 +96,20 @@ export class StudyRepo implements IndexStore {
 
   async putStudy(row: StudyRow): Promise<void> {
     await this.db.execute(
-      `INSERT INTO study (id, title, author, source_url, updated_at, last_modified, state, chapter_count)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO study (id, title, author, source_url, updated_at, last_modified, state, chapter_count, attempts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET title = excluded.title, author = excluded.author, updated_at = excluded.updated_at,
-         last_modified = excluded.last_modified, state = excluded.state, chapter_count = excluded.chapter_count`,
-      [row.id, row.title, row.author, `${studyUrlBase}/${row.id}`, row.updatedAt, row.lastModified, row.state, row.chapterCount],
+         last_modified = excluded.last_modified, state = excluded.state, chapter_count = excluded.chapter_count,
+         attempts = excluded.attempts`,
+      [row.id, row.title, row.author, `${studyUrlBase}/${row.id}`, row.updatedAt, row.lastModified, row.state, row.chapterCount, row.attempts],
     );
   }
 
-  async pendingStudies(author: string): Promise<StudyRow[]> {
+  async pendingStudies(author?: string): Promise<StudyRow[]> {
     const rows = await this.db.select<StudyDb>(
-      `SELECT * FROM study WHERE author = ? COLLATE NOCASE AND state != 'ready' ORDER BY updated_at DESC`,
-      [author],
+      `SELECT * FROM study WHERE (state = 'pending' OR (state = 'failed' AND attempts < ?))
+         ${author === undefined ? '' : 'AND author = ? COLLATE NOCASE'} ORDER BY updated_at DESC`,
+      author === undefined ? [INDEXER_MAX_STUDY_ATTEMPTS] : [INDEXER_MAX_STUDY_ATTEMPTS, author],
     );
     return rows.map(toStudyRow);
   }
@@ -163,11 +166,15 @@ export class StudyRepo implements IndexStore {
     return rows.map(toChapterRow);
   }
 
-  async progress(): Promise<{ ready: number; total: number }> {
-    const r = await this.db.select<{ ready: number | null; total: number }>(
-      `SELECT SUM(CASE WHEN state = 'ready' THEN 1 ELSE 0 END) AS ready, COUNT(*) AS total FROM study`,
+  /** `pending` = still to do; failed studies count as done here (they are retried quietly on later runs). */
+  async progress(): Promise<{ ready: number; pending: number; failed: number; total: number }> {
+    const r = await this.db.select<{ ready: number | null; pending: number | null; failed: number | null; total: number }>(
+      `SELECT SUM(CASE WHEN state = 'ready' THEN 1 ELSE 0 END) AS ready,
+              SUM(CASE WHEN state = 'pending' THEN 1 ELSE 0 END) AS pending,
+              SUM(CASE WHEN state = 'failed' THEN 1 ELSE 0 END) AS failed,
+              COUNT(*) AS total FROM study`,
     );
-    return { ready: r[0]?.ready ?? 0, total: r[0]?.total ?? 0 };
+    return { ready: r[0]?.ready ?? 0, pending: r[0]?.pending ?? 0, failed: r[0]?.failed ?? 0, total: r[0]?.total ?? 0 };
   }
 
   async authorStudyCount(author: string): Promise<number> {
@@ -190,6 +197,7 @@ interface StudyDb {
   last_modified: string | null;
   state: string;
   chapter_count: number;
+  attempts: number;
 }
 interface ChapterDb {
   id: string;
@@ -213,6 +221,7 @@ const toStudyRow = (r: StudyDb): StudyRow => ({
   lastModified: r.last_modified,
   state: r.state as StudyRow['state'],
   chapterCount: r.chapter_count,
+  attempts: r.attempts ?? 0,
 });
 const toChapterRow = (r: ChapterDb): ChapterRow => ({
   id: r.id,
