@@ -7,7 +7,7 @@ import { endOfLocalDay, newCardState, reviewCard, startOfLocalDay } from '../cor
 import { TACTICS_PER_DAY_DEFAULT, TACTICS_START_LEVEL } from '../core/puzzle';
 import type { Puzzle } from '../core/puzzleData';
 import type { CardState } from '../core/srs';
-import type { Color, MoveNodeData, OpeningTree, Shape } from '../core/types';
+import type { Color, MoveNodeData, MoveSource, OpeningTree, Shape } from '../core/types';
 
 // ---------------------------------------------------------------- settings
 
@@ -23,6 +23,10 @@ export interface Settings {
   tacticsPerDay: number;
   /** The user's tactics level (rating), adjusted after each new puzzle. */
   tacticsLevel: number;
+  /** Show the evaluation bar next to the board in Learn mode. */
+  showEvalBar: boolean;
+  /** The player's level, as one of the presets of the repertoire builder. */
+  playerLevel: 'beginner' | 'club' | 'strong' | 'expert';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -35,6 +39,8 @@ export const DEFAULT_SETTINGS: Settings = {
   indexCurated: true,
   tacticsPerDay: TACTICS_PER_DAY_DEFAULT,
   tacticsLevel: TACTICS_START_LEVEL,
+  showEvalBar: false,
+  playerLevel: 'club',
 };
 
 export class SettingsRepo {
@@ -322,11 +328,13 @@ export interface UserOpeningInput {
   name: string;
   color: Color;
   catalogOpeningId?: string | null;
-  sourceKind: 'study' | 'chapter' | 'pgn';
+  sourceKind: 'study' | 'chapter' | 'pgn' | 'built';
   sourceStudyId?: string | null;
   sourceChapterId?: string | null;
   sourceUrl?: string | null;
   author?: string | null;
+  /** JSON with the choices a built repertoire was made with. */
+  buildOpts?: string | null;
 }
 
 export interface UserOpeningRow extends Required<Omit<UserOpeningInput, 'catalogOpeningId' | 'sourceStudyId' | 'sourceChapterId' | 'sourceUrl' | 'author'>> {
@@ -338,6 +346,7 @@ export interface UserOpeningRow extends Required<Omit<UserOpeningInput, 'catalog
   author: string | null;
   startFen: string;
   createdAt: number;
+  buildOpts: string | null;
 }
 
 export interface OpeningStats {
@@ -354,8 +363,8 @@ export class OpeningRepo {
 
   async create(input: UserOpeningInput, tree: OpeningTree, now: number): Promise<number> {
     const res = await this.db.execute(
-      `INSERT INTO user_opening (name, color, catalog_opening_id, source_kind, source_study_id, source_chapter_id, source_url, author, start_fen, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO user_opening (name, color, catalog_opening_id, source_kind, source_study_id, source_chapter_id, source_url, author, start_fen, created_at, build_opts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.name,
         input.color,
@@ -367,6 +376,7 @@ export class OpeningRepo {
         input.author ?? null,
         tree.startFen,
         now,
+        input.buildOpts ?? null,
       ],
     );
     const id = res.lastInsertId!;
@@ -380,8 +390,8 @@ export class OpeningRepo {
     await insertRows(
       this.db,
       'move_node',
-      ['user_opening_id', 'idx', 'parent_idx', 'ply', 'san', 'uci', 'fen_before', 'fen', 'comment', 'shapes', 'is_user_move'],
-      tree.nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0]),
+      ['user_opening_id', 'idx', 'parent_idx', 'ply', 'san', 'uci', 'fen_before', 'fen', 'comment', 'shapes', 'is_user_move', 'source'],
+      tree.nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0, n.source ?? null]),
     );
   }
 
@@ -419,6 +429,7 @@ export class OpeningRepo {
       shapes: JSON.parse(r.shapes as string) as Shape[],
       isUserMove: r.is_user_move === 1,
       children: [],
+      ...(r.source ? { source: r.source as MoveSource } : {}),
     }));
     for (const n of nodes) if (n.parent !== null) nodes[n.parent]?.children.push(n.id);
     return { color, startFen: op.startFen, nodes };
@@ -449,6 +460,38 @@ export class OpeningRepo {
     const swapped = row.name.replace(/ · (White|Black)$/, color === 'white' ? ' · White' : ' · Black');
     await this.db.execute(`UPDATE user_opening SET color = ?, name = ? WHERE id = ?`, [color, swapped, id]);
     return 'ok';
+  }
+
+  /**
+   * Add nodes to the end of a tree (new branches). Ids must continue the tree's numbering, and parents must
+   * already exist or come earlier in the list.
+   */
+  async appendNodes(id: number, nodes: MoveNodeData[]): Promise<void> {
+    await insertRows(
+      this.db,
+      'move_node',
+      ['user_opening_id', 'idx', 'parent_idx', 'ply', 'san', 'uci', 'fen_before', 'fen', 'comment', 'shapes', 'is_user_move', 'source'],
+      nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0, n.source ?? null]),
+    );
+  }
+
+  /**
+   * Replace a tree with a changed one whose node ids were renumbered. `idMap` says where each surviving old
+   * node went (old id -> new id); cards, review history and learned lines follow, those of removed nodes go.
+   */
+  async rewrite(id: number, tree: OpeningTree, idMap: Map<number, number>): Promise<void> {
+    const OFFSET = 1_000_000;
+    const tables: [string, string][] = [
+      ['review_card', 'node_idx'],
+      ['review_log', 'node_idx'],
+      ['learned_line', 'leaf_idx'],
+    ];
+    for (const [t, col] of tables) {
+      await this.db.execute(`UPDATE ${t} SET ${col} = ${col} + ${OFFSET} WHERE user_opening_id = ?`, [id]);
+      for (const [from, to] of idMap) await this.db.execute(`UPDATE ${t} SET ${col} = ? WHERE user_opening_id = ? AND ${col} = ?`, [to, id, from + OFFSET]);
+      await this.db.execute(`DELETE FROM ${t} WHERE user_opening_id = ? AND ${col} >= ?`, [id, OFFSET]);
+    }
+    await this.saveTree(id, tree);
   }
 
   async rename(id: number, name: string): Promise<void> {
@@ -495,6 +538,7 @@ function toOpeningRow(r: Record<string, SqlValue>): UserOpeningRow {
     author: (r.author as string | null) ?? null,
     startFen: r.start_fen as string,
     createdAt: r.created_at as number,
+    buildOpts: (r.build_opts as string | null) ?? null,
   };
 }
 
@@ -674,6 +718,29 @@ function toPuzzleCard(r: Record<string, SqlValue>): PuzzleCardRow {
   };
 }
 
+// ---------------------------------------------------------------- explorer cache
+
+/** Answers of Lichess' opening explorer, kept for a while so that a position is asked about only once. */
+export class ExplorerCacheRepo {
+  constructor(private db: SqlDriver) {}
+  async get(key: string): Promise<{ body: string; fetchedAt: number } | undefined> {
+    const r = (await this.db.select<{ body: string; fetched_at: number }>(`SELECT body, fetched_at FROM explorer_cache WHERE key = ?`, [key]))[0];
+    return r ? { body: r.body, fetchedAt: r.fetched_at } : undefined;
+  }
+  async put(key: string, body: string, now: number): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO explorer_cache (key, body, fetched_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body, fetched_at = excluded.fetched_at`,
+      [key, body, now],
+    );
+  }
+  async purgeOlderThan(cutoff: number): Promise<void> {
+    await this.db.execute(`DELETE FROM explorer_cache WHERE fetched_at < ?`, [cutoff]);
+  }
+  async count(): Promise<number> {
+    return (await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM explorer_cache`))[0]?.n ?? 0;
+  }
+}
+
 export class Repos {
   readonly settings: SettingsRepo;
   readonly studies: StudyRepo;
@@ -681,6 +748,7 @@ export class Repos {
   readonly openings: OpeningRepo;
   readonly cards: CardRepo;
   readonly puzzles: PuzzleRepo;
+  readonly explorerCache: ExplorerCacheRepo;
   constructor(readonly db: SqlDriver) {
     this.settings = new SettingsRepo(db);
     this.studies = new StudyRepo(db);
@@ -688,5 +756,6 @@ export class Repos {
     this.openings = new OpeningRepo(db);
     this.cards = new CardRepo(db);
     this.puzzles = new PuzzleRepo(db);
+    this.explorerCache = new ExplorerCacheRepo(db);
   }
 }

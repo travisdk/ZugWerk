@@ -13,7 +13,7 @@ export async function runEngineSelftestIfRequested(): Promise<boolean> {
   if (!(await internals.invoke('selftest_requested'))) return false;
   const started = performance.now();
   let ok = false;
-  let report = '';
+  let report: string;
   try {
     const engine = new UciEngine(new WorkerTransport());
     const a = await engine.analyse(MATE_IN_ONE, { depth: 8 });

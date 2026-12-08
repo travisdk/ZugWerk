@@ -129,12 +129,37 @@ export class LichessApi {
     return res.text();
   }
 
+  /** Raw explorer answer (JSON text) for the masters database or Lichess players with a rating and speed filter. */
+  async explorerRaw(q: ExplorerQuery): Promise<string> {
+    const params = new URLSearchParams({ fen: q.fen, moves: String(q.moves ?? 12), topGames: '0', recentGames: '0' });
+    if (q.source === 'lichess') {
+      params.set('variant', 'standard');
+      if (q.ratings?.length) params.set('ratings', q.ratings.join(','));
+      if (q.speeds?.length) params.set('speeds', q.speeds.join(','));
+    }
+    const res = await this.fetchOk('GET', `${LICHESS_EXPLORER}/${q.source}?${params}`, { Accept: 'application/json' });
+    return res.text();
+  }
+
   /** Opening explorer (Lichess players). Needs a logged-in user on current Lichess. */
   async explorer(fen: string, moves = 6): Promise<ExplorerResult> {
     const url = `${LICHESS_EXPLORER}/lichess?variant=standard&fen=${encodeURIComponent(fen)}&moves=${moves}&topGames=0&recentGames=0`;
     const res = await this.fetchOk('GET', url, { Accept: 'application/json' });
     return parseExplorer(await res.text());
   }
+}
+
+export type ExplorerSource = 'masters' | 'lichess';
+
+export interface ExplorerQuery {
+  source: ExplorerSource;
+  fen: string;
+  /** Lichess rating groups (0, 1000, 1200, ... 2500); only for `lichess`. */
+  ratings?: number[];
+  /** blitz, rapid, classical ...; only for `lichess`. */
+  speeds?: string[];
+  /** Number of moves to list (default 12). */
+  moves?: number;
 }
 
 /**

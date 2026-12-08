@@ -27,6 +27,9 @@ export interface FamilyInfo {
   size: number;
 }
 
+/** Where a move of a built repertoire comes from. */
+export type MoveSource = 'study' | 'masters' | 'lichess' | 'user' | 'engine' | 'opening';
+
 export interface MoveNodeData {
   /** Index in tree.nodes. Root is 0. */
   id: number;
@@ -43,6 +46,8 @@ export interface MoveNodeData {
   shapes: Shape[];
   isUserMove: boolean;
   children: number[];
+  /** Set on moves of repertoires the app built; absent on imported ones. */
+  source?: MoveSource;
 }
 
 export interface Shape {

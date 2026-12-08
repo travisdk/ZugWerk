@@ -147,6 +147,16 @@ export const MIGRATIONS: string[][] = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_puzzle_log_at ON puzzle_log(at)`,
   ],
+  // 4: built repertoires (where each move comes from, and the choices the repertoire was built with) and the explorer cache
+  [
+    `ALTER TABLE move_node ADD COLUMN source TEXT`,
+    `ALTER TABLE user_opening ADD COLUMN build_opts TEXT`,
+    `CREATE TABLE IF NOT EXISTS explorer_cache (
+      key TEXT PRIMARY KEY,
+      body TEXT NOT NULL,
+      fetched_at INTEGER NOT NULL
+    )`,
+  ],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {
