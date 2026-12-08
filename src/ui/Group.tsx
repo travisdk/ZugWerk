@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getGroup, isUnder, pathOf, suggestColor } from '../core/catalog';
 import { PROBLEM_TEXT } from './loginText';
-import { isAuthRequired, studySearchUrl, authorUrl } from '../core/lichess';
+import { barScale, isAuthRequired, outcomeShares, studySearchUrl, authorUrl } from '../core/lichess';
+import { isStillSearching } from '../core/priority';
 import type { ExplorerResult } from '../core/lichess';
 import { parseChapters } from '../core/pgn';
 import { importCandidates, prepareCandidates } from '../data/importer';
@@ -15,9 +16,14 @@ import { openExternal } from '../data/http';
 const CHILD_LIMIT = 24;
 
 export function GroupPage({ path }: { path: string[] }) {
-  const { catalog, t, go } = useApp();
+  const { catalog, t, go, setIndexFocus } = useApp();
   const group = getGroup(catalog, path);
   const [showAll, setShowAll] = useState(false);
+  // The indexer does this opening's studies first while the page is open.
+  useEffect(() => {
+    setIndexFocus(path);
+    return () => setIndexFocus(undefined);
+  }, [path.join('|'), setIndexFocus]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!group) return <Page title={t('notFound')}>{null}</Page>;
 
   const color = suggestColor(group.opening);
@@ -49,16 +55,8 @@ export function GroupPage({ path }: { path: string[] }) {
           <div className="muted moves-line">{group.opening.pgn}</div>
         </div>
         <div className="col-side">
-          <ChaptersSection path={group.path} />
+          <ChaptersSection path={group.path} title={group.title} />
           <ExplorerSection fen={group.opening.fen} />
-          <section>
-            <button className="btn ghost" onClick={() => void openExternal(studySearchUrl(group.title))} data-testid="find-more">
-              {t('findMore')}
-            </button>
-            <button className="btn ghost" onClick={() => go({ name: 'add' })}>
-              {t('addYourOwn')}
-            </button>
-          </section>
         </div>
       </div>
 
@@ -87,8 +85,8 @@ export function GroupPage({ path }: { path: string[] }) {
   );
 }
 
-function ChaptersSection({ path }: { path: string[] }) {
-  const { catalog, repos, t, go, version, bump } = useApp();
+function ChaptersSection({ path, title }: { path: string[]; title: string }) {
+  const { catalog, repos, t, go, version, bump, indexing, indexPhase } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
 
   const { data: chapters } = useAsync(async () => {
@@ -96,6 +94,7 @@ function ChaptersSection({ path }: { path: string[] }) {
     return repos.studies.chaptersForOpenings(ids, 40);
   }, [path.join('|'), version]);
   const { data: progress } = useAsync(() => repos.studies.progress(), [version]);
+  const searching = isStillSearching(indexPhase, progress);
 
   async function learn(ch: StoredChapter) {
     setBusy(ch.id);
@@ -119,10 +118,20 @@ function ChaptersSection({ path }: { path: string[] }) {
   return (
     <section aria-labelledby="studies-h">
       <h2 id="studies-h">{t('studies')}</h2>
-      {chapters === undefined ? null : chapters.length === 0 ? (
-        <p className="muted" data-testid="no-studies">
-          {progress && progress.total > progress.ready ? t('stillIndexing') : t('noStudiesYet')}
+      {searching && (
+        <p className="muted small searching" role="status" data-testid="group-indexing">
+          <span className="spinner" aria-hidden />{' '}
+          {indexing && indexing.total > 0 && indexing.author
+            ? t('indexing', { a: indexing.done, b: indexing.total, author: indexing.author })
+            : t('stillIndexing')}
         </p>
+      )}
+      {chapters === undefined ? null : chapters.length === 0 ? (
+        !searching && (
+          <p className="muted" data-testid="no-studies">
+            {t('noStudiesFound')}
+          </p>
+        )
       ) : (
         <ul className="chapter-list" data-testid="chapters">
           {chapters.map((ch) => (
@@ -141,6 +150,18 @@ function ChaptersSection({ path }: { path: string[] }) {
           ))}
         </ul>
       )}
+      <p className="actions">
+        <button
+          className={`btn ${chapters && chapters.length === 0 && !searching ? 'primary' : 'ghost'}`}
+          onClick={() => void openExternal(studySearchUrl(title))}
+          data-testid="find-more"
+        >
+          {t('findMore')}
+        </button>
+        <button className="btn ghost" onClick={() => go({ name: 'add' })} data-testid="paste-link">
+          {t('pasteStudyLink')}
+        </button>
+      </p>
     </section>
   );
 }
@@ -195,10 +216,8 @@ function ExplorerSection({ fen }: { fen: string }) {
             <tr key={m.uci}>
               <th scope="row">{m.san}</th>
               <td className="share">{Math.round((m.total / Math.max(1, result.total)) * 100)}%</td>
-              <td className="bars" title={`${m.white} / ${m.draws} / ${m.black}`}>
-                <span className="bar w" style={{ flex: m.white }} />
-                <span className="bar d" style={{ flex: m.draws }} />
-                <span className="bar b" style={{ flex: m.black }} />
+              <td className="bar-cell">
+                <OutcomeBar move={m} scale={barScale(m.total, result.moves[0] ? Math.max(...result.moves.map((x) => x.total)) : 0)} />
               </td>
             </tr>
           ))}
@@ -206,5 +225,25 @@ function ExplorerSection({ fen }: { fen: string }) {
       </table>
       <p className="muted small">{t('explorerSource')}</p>
     </section>
+  );
+}
+
+/** White wins / draws / black wins of one move, as a bar filled in proportion (like Lichess). */
+function OutcomeBar({ move, scale }: { move: ExplorerResult['moves'][number]; scale: number }) {
+  const { t } = useApp();
+  const [w, d, b] = outcomeShares(move);
+  const label = t('outcomeLabel', { w, d, b });
+  return (
+    <div className="outcome-bar" role="img" aria-label={label} title={label} data-testid="outcome-bar" style={{ width: `${scale}%` }}>
+      <span className="seg w" style={{ width: `${w}%` }}>
+        {w >= 14 ? `${w}%` : ''}
+      </span>
+      <span className="seg d" style={{ width: `${d}%` }}>
+        {d >= 14 ? `${d}%` : ''}
+      </span>
+      <span className="seg b" style={{ width: `${b}%` }}>
+        {b >= 14 ? `${b}%` : ''}
+      </span>
+    </div>
   );
 }

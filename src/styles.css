@@ -171,11 +171,15 @@ button.card:hover { transform: translateY(-2px); }
 .explorer { width: 100%; border-collapse: collapse; }
 .explorer th { text-align: left; width: 4rem; font-weight: 700; }
 .explorer .share { width: 3.5rem; color: var(--muted); }
-.bars { display: flex; height: 0.9rem; border-radius: 4px; overflow: hidden; }
-.explorer td.bars { display: table-cell; }
-.bar { display: inline-block; height: 100%; }
-.bar.w { background: #f0f0f0; } .bar.d { background: #9aa3a8; } .bar.b { background: #3a3f42; }
-.explorer .bars { display: flex; margin: 0.3rem 0; border: 1px solid var(--line); }
+/* Explorer outcome bars: white wins | draws | black wins, filled in proportion. Fixed colours with a visible outline work on both themes. */
+.explorer .bar-cell { padding: 0.25rem 0 0.25rem 0.6rem; }
+.outcome-bar { display: flex; height: 1.35rem; border-radius: 5px; overflow: hidden; outline: 1px solid var(--muted, #888); outline-offset: -1px; font-size: 0.72rem; font-weight: 600; line-height: 1.35rem; }
+.outcome-bar .seg { display: block; text-align: center; overflow: hidden; white-space: nowrap; min-width: 0; }
+.outcome-bar .seg.w { background: #f4f4f1; color: #222; }
+.outcome-bar .seg.d { background: #8d949a; color: #fff; }
+.outcome-bar .seg.b { background: #2b2e30; color: #f4f4f1; }
+.searching { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.6rem; }
+.actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin: 1rem 0 0; }
 
 /* panels and forms */
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.4rem 1.6rem; box-shadow: var(--shadow); margin-bottom: 1.4rem; }

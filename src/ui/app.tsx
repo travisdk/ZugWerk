@@ -3,6 +3,7 @@ import type { Catalog } from '../core/catalog';
 import type { AuthState, LichessAuth } from '../core/auth';
 import type { LichessApi } from '../core/lichess';
 import type { IndexProgress } from '../core/indexer';
+import type { IndexPhase } from '../core/priority';
 import type { Repos, Settings } from '../data/repositories';
 import type { TFunc } from '../i18n';
 import type { Route } from './routes';
@@ -24,6 +25,10 @@ export interface AppCtx {
   version: number;
   bump: () => void;
   indexing: IndexProgress | null;
+  /** waiting (not started), running, or settled (finished or given up this session). */
+  indexPhase: IndexPhase;
+  /** Tell the indexer which opening is on screen so its studies come first (undefined when none). */
+  setIndexFocus: (path: string[] | undefined) => void;
   /** Start background indexing again (e.g. after following an author). */
   reindex: () => void;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCuratedAuthors, loadCuratedAuthors } from '../src/core/authors';
-import { LichessApi, LichessError, parseExplorer, parseStudyList, parseStudyUrl, studySearchUrl } from '../src/core/lichess';
+import { LichessApi, LichessError, barScale, outcomeShares, parseExplorer, parseStudyList, parseStudyUrl, studySearchUrl } from '../src/core/lichess';
 import { MockHttp, res } from './mocks';
 
 describe('Lichess URL parsing', () => {
@@ -83,5 +83,24 @@ describe('curated authors', () => {
     const empty = new MockHttp();
     empty.routes.push(() => res(200, '{"authors":[]}'));
     expect(await loadCuratedAuthors(empty, 'https://x/y.json', bundled)).toBe(bundled);
+  });
+});
+
+describe('explorer bars', () => {
+  it('splits a move into whole percentages that always add up to 100', () => {
+    expect(outcomeShares({ white: 300, draws: 50, black: 150 })).toEqual([60, 10, 30]);
+    expect(outcomeShares({ white: 1, draws: 1, black: 1 })).toEqual([34, 33, 33]);
+    for (const [w, d, b] of [[7, 3, 1], [1, 0, 0], [999, 1, 1], [5, 5, 0]] as const) {
+      const [x, y, z] = outcomeShares({ white: w, draws: d, black: b });
+      expect(x + y + z).toBe(100);
+    }
+    expect(outcomeShares({ white: 0, draws: 0, black: 0 })).toEqual([0, 0, 0]);
+  });
+  it('makes the most played move fill the row and others proportionally shorter', () => {
+    expect(barScale(500, 500)).toBe(100);
+    expect(barScale(250, 500)).toBe(50);
+    expect(barScale(1, 1000)).toBe(6); // still visible
+    expect(barScale(0, 500)).toBe(0);
+    expect(barScale(5, 0)).toBe(0);
   });
 });
