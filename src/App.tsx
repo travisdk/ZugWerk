@@ -16,6 +16,13 @@ import type { AppCtx } from './ui/app';
 import type { Route } from './ui/routes';
 import { setSoundEnabled } from './ui/sound';
 
+/** Test-only knobs; set by Playwright before the app loads, absent in normal use. */
+interface TestConfig {
+  startDelayMs?: number;
+  indexerDelayMs?: number;
+}
+const testConfig = (): TestConfig | undefined => (window as unknown as { __ZUGWERK_TEST__?: TestConfig }).__ZUGWERK_TEST__;
+
 export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalog; initial: Settings }) {
   const [settings, setSettings] = useState(initial);
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
@@ -45,6 +52,9 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
   );
 
   const t = useMemo(() => makeT(settings.language), [settings.language]);
+  useEffect(() => {
+    if (testConfig()) (window as unknown as { __zugwerk?: unknown }).__zugwerk = { repos, bump };
+  }, [repos, bump]);
   setSoundEnabled(settings.sound);
 
   useEffect(() => {
@@ -61,7 +71,11 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
         await repos.authors.syncCurated(list.authors, Date.now());
         const names = await repos.authors.enabledUsernames(settingsRef.current.indexCurated);
         if (signal.aborted || names.length === 0) return;
-        const indexer = new Indexer(api, repos.studies, catalog, { signal, onProgress: (p) => !signal.aborted && setIndexing(p) });
+        const indexer = new Indexer(api, repos.studies, catalog, {
+          signal,
+          onProgress: (p) => !signal.aborted && setIndexing(p),
+          delayMs: testConfig()?.indexerDelayMs,
+        });
         await indexer.runAll(names);
       } catch {
         /* offline: try again next start */
@@ -71,7 +85,7 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
           setVersion((v) => v + 1);
         }
       }
-    }, reindexKey === 0 ? 3000 : 200);
+    }, testConfig()?.startDelayMs ?? (reindexKey === 0 ? 3000 : 200));
     return () => {
       signal.aborted = true;
       clearTimeout(timer);

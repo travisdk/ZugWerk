@@ -1,0 +1,85 @@
+import type { Page, Route } from '@playwright/test';
+import { CARO_STUDY_PGN } from '../tests/fixtures/pgn';
+
+export const TEST_CONFIG = { startDelayMs: 100, indexerDelayMs: 0 };
+
+export interface Mocks {
+  explorer: 'auth' | 'ok' | 'down';
+  requests: string[];
+}
+
+const STUDY_LIST = '{"id":"AAAAAAAA","name":"Mini Caro-Kann","createdAt":1,"updatedAt":7}\n';
+const EXPLORER_JSON = JSON.stringify({
+  white: 600,
+  draws: 100,
+  black: 300,
+  moves: [
+    { san: 'e5', uci: 'e4e5', white: 300, draws: 50, black: 150 },
+    { san: 'Nc3', uci: 'b1c3', white: 200, draws: 30, black: 100 },
+  ],
+});
+
+/** Mock everything that would leave the machine: Lichess API, explorer, GitHub raw. */
+export async function mockNetwork(page: Page, mocks: Mocks = { explorer: 'auth', requests: [] }) {
+  await page.addInitScript((cfg) => {
+    (window as unknown as { __ZUGWERK_TEST__: unknown }).__ZUGWERK_TEST__ = cfg;
+  }, TEST_CONFIG);
+  const cors = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'last-modified' };
+  const fulfill = (route: Route, status: number, body = '', headers: Record<string, string> = {}) =>
+    route.fulfill({ status, body, headers: { ...cors, ...headers } });
+
+  await page.route('**/raw.githubusercontent.com/**', (r) => fulfill(r, 404));
+  await page.route('**/explorer.lichess.ovh/**', (r) => {
+    mocks.requests.push(r.request().url());
+    if (mocks.explorer === 'ok') return fulfill(r, 200, EXPLORER_JSON, { 'content-type': 'application/json' });
+    return fulfill(r, mocks.explorer === 'auth' ? 401 : 500);
+  });
+  await page.route('**/lichess.org/**', (r) => {
+    const req = r.request();
+    const url = req.url();
+    mocks.requests.push(`${req.method()} ${url}`);
+    if (req.method() === 'OPTIONS') return fulfill(r, 204, '', { 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,HEAD' });
+    if (url.includes('/api/study/by/')) return fulfill(r, 200, STUDY_LIST, { 'content-type': 'application/x-ndjson' });
+    if (url.includes('/api/study/AAAAAAAA/BBBBBBBB.pgn')) return fulfill(r, 200, CARO_STUDY_PGN.split('\n\n[Event "Mini Caro-Kann: Exchange"]')[0]!);
+    if (url.includes('/api/study/AAAAAAAA.pgn')) {
+      return req.method() === 'HEAD'
+        ? fulfill(r, 200, '', { 'last-modified': 'Mon, 01 Jan 2026 00:00:00 GMT' })
+        : fulfill(r, 200, CARO_STUDY_PGN, { 'last-modified': 'Mon, 01 Jan 2026 00:00:00 GMT', 'content-type': 'application/x-chess-pgn' });
+    }
+    return fulfill(r, 404);
+  });
+}
+
+const FILES = 'abcdefgh';
+/** Click-click a move on the board (chessground supports click to select, click to move). */
+export async function playMove(page: Page, testId: string, from: string, to: string, orientation: 'white' | 'black' = 'white') {
+  const box = (await page.getByTestId(testId).boundingBox())!;
+  const sq = box.width / 8;
+  const pos = (s: string) => {
+    const f = FILES.indexOf(s[0]!);
+    const r = Number(s[1]) - 1;
+    const x = orientation === 'white' ? f : 7 - f;
+    const y = orientation === 'white' ? 7 - r : r;
+    return { x: box.x + (x + 0.5) * sq, y: box.y + (y + 0.5) * sq };
+  };
+  const a = pos(from);
+  const b = pos(to);
+  await page.mouse.click(a.x, a.y);
+  await page.mouse.click(b.x, b.y);
+}
+
+export const SAN_SQUARES: Record<string, [string, string]> = {
+  e4: ['e2', 'e4'],
+  Nf3: ['g1', 'f3'],
+  Bc4: ['f1', 'c4'],
+  c3: ['c2', 'c3'],
+  d4: ['d2', 'd4'],
+  Ng5: ['f3', 'g5'],
+  exd5: ['e4', 'd5'],
+  c6: ['c7', 'c6'],
+  d5: ['d7', 'd5'],
+  Bf5: ['c8', 'f5'],
+  e6: ['e7', 'e6'],
+  c5: ['c6', 'c5'],
+  cxd5: ['c6', 'd5'],
+};
