@@ -33,7 +33,8 @@ describe('chapters and colour', () => {
   it('"Learn" uses the colour the user chose, even if the study is written for the other side', async () => {
     const chapters = parseChapters(CARO_STUDY_PGN);
     const cands = prepareCandidates(realCatalog(), chapters).slice(0, 1);
-    expect(cands[0]!.color).toBe('black'); // the study's own side
+    expect(cands[0]!.suggested).toBe('black'); // the study's own side is only a suggestion
+    expect(cands[0]!.color).toBeNull();
     const forced = forceColor(cands, 'white');
     expect(forced.every((c) => c.color === 'white')).toBe(true);
     const { ids } = await importCandidates(repos, forced, { kind: 'chapter', studyId: 'AAAAAAAA' }, NOW);

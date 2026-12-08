@@ -191,3 +191,21 @@ export async function playLearnLine(page: Page, orientation: 'white' | 'black' =
   }
   throw new Error('The line did not finish');
 }
+
+/** Drag a piece from one square to another (the other way to move a piece than click, click). */
+export async function dragMove(page: Page, testId: string, from: string, to: string, orientation: 'white' | 'black' = 'white') {
+  const box = (await page.getByTestId(testId).boundingBox())!;
+  const sq = box.width / 8;
+  const pos = (s: string) => {
+    const f = FILES.indexOf(s[0]!);
+    const r = Number(s[1]) - 1;
+    return { x: box.x + ((orientation === 'white' ? f : 7 - f) + 0.5) * sq, y: box.y + ((orientation === 'white' ? 7 - r : r) + 0.5) * sq };
+  };
+  const a = pos(from);
+  const b = pos(to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.mouse.up();
+}

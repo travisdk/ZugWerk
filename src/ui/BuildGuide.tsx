@@ -297,7 +297,7 @@ export function BuildPage({ path: initialPath, color: initialColor }: { path?: s
                 </ul>
               </div>
             )}
-            <ColorPicker value={color} onChange={setColor} />
+            <ColorPicker value={color} onChange={setColor} suggested={group ? suggestColor(group.opening) : undefined} name={group ? pathOf(group.opening)[0] : undefined} />
           </>
         )}
         {step === 2 && levelStep}

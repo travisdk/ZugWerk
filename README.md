@@ -52,6 +52,23 @@ is yours).
   again; a failed one becomes a repetition card (FSRS) and comes back in *Train now*, at most
   *Tactics per day* (Settings, default 5) so opening training stays the main thing.
 
+## Learning by playing, and which side you play
+
+- **Learn is played by hand.** The app plays the opponent's moves (with a short pause); at the user's
+  moves it stops, shows the comment and an arrow, and waits for the user to move the piece (drag, or click
+  piece and square). A wrong move goes back with a friendly note and counts for nothing (Learn is a
+  walk-through, not a test; the repetition schedule is not touched). A line is gone through in rounds: the
+  first with the arrow, the last from memory (Settings: 1 or 2 rounds, default 2). A miss from memory brings
+  the arrow up and the round is played once more; *Show move* plays the move for the user, with the same
+  effect. Only a round played through from memory without help makes the moves ready for Drill. *Back* takes
+  the user's last move back; *Skip this line* moves on. The state machine is `src/core/learnFlow.ts`.
+- **The side is always asked.** An import asks "Which side do you want to play?" with a small board for each
+  side; the app's suggestion (the side a study is written for, or the side that usually plays the recognised
+  opening) is labelled *Suggestion* with the reason, and nothing is preselected: the import cannot be saved
+  before every chapter has a side. "You play White/Black" is shown next to the board in Learn, Drill,
+  Tactics and on the opening page (click it to switch side), and the first time an opening is learned from
+  the side that meets it, a note says so. *F* (or the button) flips the board for a moment; nothing is saved.
+
 ## Checking moves, building a repertoire and finding gaps
 
 - **Stockfish** is built into the app (see *Chess engine* below); the user never installs or starts anything.

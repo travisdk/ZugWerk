@@ -32,8 +32,9 @@ export function useColorChoice(family: string, fallback: Color): [Color, (c: Col
 }
 
 /** "I want to play: White | Black". */
-export function ColorPicker({ value, onChange }: { value: Color; onChange: (c: Color) => void }) {
+export function ColorPicker({ value, onChange, suggested, name }: { value: Color; onChange: (c: Color) => void; suggested?: Color; name?: string }) {
   const { t } = useApp();
+  const lc = (c: Color) => t(c === 'white' ? 'whiteLc' : 'blackLc');
   return (
     <div className="color-picker" data-testid="color-picker">
       <span className="color-picker-label" id="color-picker-label">
@@ -43,9 +44,15 @@ export function ColorPicker({ value, onChange }: { value: Color; onChange: (c: C
         {(['white', 'black'] as const).map((c) => (
           <button key={c} className={value === c ? 'on' : ''} aria-pressed={value === c} onClick={() => onChange(c)} data-testid={`color-${c}`}>
             <span className={`dot ${c}`} aria-hidden /> {t(c)}
+            {suggested === c && <span className="side-tag inline" data-testid="side-suggested">{t('sideSuggestedTag')}</span>}
           </button>
         ))}
       </div>
+      {suggested && name && (
+        <p className="muted small side-why" data-testid="side-why">
+          {t('sideWhyOpening', { name, side: lc(suggested), other: lc(otherColor(suggested)) })}
+        </p>
+      )}
     </div>
   );
 }

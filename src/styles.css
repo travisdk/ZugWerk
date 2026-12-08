@@ -316,3 +316,4 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .side-option strong { font-size: 1.1rem; }
 .side-tag { position: absolute; top: 0.4rem; right: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 999px; font-size: 0.75rem; background: color-mix(in srgb, var(--accent, #3d7a58) 16%, transparent); color: var(--accent, #3d7a58); }
 .side-why { margin: 0.3rem 0 0.8rem; }
+.side-tag.inline { position: static; margin-left: 0.5rem; }

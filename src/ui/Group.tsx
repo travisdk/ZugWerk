@@ -63,7 +63,7 @@ export function GroupPage({ path }: { path: string[] }) {
           <div className="muted moves-line">{group.opening.pgn}</div>
         </div>
         <div className="col-side">
-          <ColorPicker value={color} onChange={setColor} />
+          <ColorPicker value={color} onChange={setColor} suggested={group ? suggestColor(group.opening) : undefined} name={path[0]} />
           {hasPuzzles(group.path[0]!) && (
             <p className="actions tight">
               <button className="btn" onClick={() => go({ name: 'tactics', path: group.path, color })} data-testid="tactics-btn">
