@@ -89,7 +89,9 @@ export function cleanWikiHtml(html: string): string | undefined {
       }
     }
   }
-  const text = shorten(paragraphs);
+  // Pages marked for deletion or with template code that was not rendered are not worth showing
+  if (paragraphs.some((p) => /\{\{\s*(speedy|delete|afd|prod)\b/i.test(p))) return undefined;
+  const text = shorten(paragraphs.filter((p) => !/\{\{|\}\}|\[\[|\]\]/.test(p)));
   if (text.length < MIN_TEXT) return undefined;
   if (!/[a-z]{3,}\s+[a-z]{3,}\s+[a-z]{3,}/i.test(text)) return undefined;
   return text;
