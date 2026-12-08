@@ -31,6 +31,8 @@ export interface Settings {
   buildCoverage: 'light' | 'normal' | 'thorough';
   /** The user has chosen a level and thoroughness once (asked the first time a repertoire is extended). */
   levelChosen: boolean;
+  /** Rounds per line in Learn: 1 (with the arrow) or 2 (the second from memory). */
+  learnPasses: 1 | 2;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   playerLevel: 'club',
   buildCoverage: 'normal',
   levelChosen: false,
+  learnPasses: 2,
 };
 
 export class SettingsRepo {

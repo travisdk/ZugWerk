@@ -20,3 +20,16 @@ export function orderChaptersByColor<T extends { orientation: Color | null }>(ch
 
 export const otherColor = (c: Color): Color => (c === 'white' ? 'black' : 'white');
 export const isColor = (v: unknown): v is Color => v === 'white' || v === 'black';
+
+export type SideWhy = { kind: 'orientation' } | { kind: 'opening'; name: string } | { kind: 'none' };
+export interface SideSuggestion {
+  /** The side the app suggests; absent when there is nothing to base a suggestion on. */
+  color?: Color;
+  why: SideWhy;
+}
+
+/** "You are learning to meet this opening as white": when the chosen side is not the one that usually plays it. */
+export const meetsOpening = (suggested: Color | undefined, chosen: Color): boolean => suggested !== undefined && suggested !== chosen;
+
+/** The side to show a board from: the saved side, or the other one while the board is flipped (nothing is saved). */
+export const viewOrientation = (saved: Color, flipped: boolean): Color => (flipped ? otherColor(saved) : saved);

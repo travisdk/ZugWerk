@@ -1,7 +1,8 @@
 import type { Catalog } from './catalog';
 import { recognize, suggestColor } from './catalog';
+import type { SideSuggestion } from './colors';
 import { searchCatalog } from './search';
-import type { ChapterMeta, CatalogOpening, Color, OpeningTree } from './types';
+import type { ChapterMeta, CatalogOpening, OpeningTree } from './types';
 import { normalizeText } from './text';
 
 export interface ChapterMatch {
@@ -56,9 +57,12 @@ export function matchChapter(catalog: Catalog, meta: ChapterMeta, tree: OpeningT
   return { via: 'none' };
 }
 
-/** Which colour to suggest: explicit orientation wins, then the opening's usual side. */
-export function suggestChapterColor(meta: ChapterMeta, opening?: CatalogOpening): Color {
-  if (meta.orientation) return meta.orientation;
-  if (opening) return suggestColor(opening);
-  return 'white';
+/**
+ * Which side to suggest when importing: the side a study is written for, else the side that usually plays the
+ * recognised opening ("Englund Gambit is played by Black"). With nothing to go on there is no suggestion at all.
+ */
+export function suggestChapterSide(meta: ChapterMeta, opening?: CatalogOpening): SideSuggestion {
+  if (meta.orientation) return { color: meta.orientation, why: { kind: 'orientation' } };
+  if (opening) return { color: suggestColor(opening), why: { kind: 'opening', name: opening.family } };
+  return { why: { kind: 'none' } };
 }

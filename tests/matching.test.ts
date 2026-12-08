@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchByMoves, matchByTags, matchChapter, suggestChapterColor } from '../src/core/matching';
+import { matchByMoves, matchByTags, matchChapter, suggestChapterSide } from '../src/core/matching';
 import { buildTree, parseChapters } from '../src/core/pgn';
 import { CARO_STUDY_PGN } from './fixtures/pgn';
 import { realCatalog } from './helpers';
@@ -40,10 +40,10 @@ describe('matching chapters to the catalog', () => {
     expect(matchChapter(c, { name: 'x' }, t).via === 'none' || matchChapter(c, { name: 'x' }, t).opening !== undefined).toBe(true);
   });
 
-  it('suggests colours from orientation first, then from the opening', () => {
+  it('suggests a side from the study\'s orientation first, then from the opening, and not at all when there is nothing to go on', () => {
     const caro = c.openings.find((o) => o.name === 'Caro-Kann Defense')!;
-    expect(suggestChapterColor({ name: 'x', orientation: 'white' }, caro)).toBe('white');
-    expect(suggestChapterColor({ name: 'x' }, caro)).toBe('black');
-    expect(suggestChapterColor({ name: 'x' })).toBe('white');
+    expect(suggestChapterSide({ name: 'x', orientation: 'white' }, caro)).toEqual({ color: 'white', why: { kind: 'orientation' } });
+    expect(suggestChapterSide({ name: 'x' }, caro)).toEqual({ color: 'black', why: { kind: 'opening', name: 'Caro-Kann Defense' } });
+    expect(suggestChapterSide({ name: 'x' })).toEqual({ why: { kind: 'none' } });
   });
 });

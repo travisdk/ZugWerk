@@ -1,5 +1,6 @@
 import type { Catalog } from '../core/catalog';
-import { matchChapter, suggestChapterColor } from '../core/matching';
+import { matchChapter, suggestChapterSide } from '../core/matching';
+import type { SideWhy } from '../core/colors';
 import { buildTree, mergeTrees } from '../core/pgn';
 import type { ParsedChapter } from '../core/pgn';
 import { userMoves } from '../core/tree';
@@ -9,7 +10,11 @@ import type { Repos } from './repositories';
 
 export interface ImportCandidate {
   chapter: ParsedChapter;
-  color: Color;
+  /** The side the user chose; null until they have (an import cannot be saved before). */
+  color: Color | null;
+  /** The side the app suggests, and why. Only a suggestion: nothing is chosen for the user. */
+  suggested?: Color;
+  why: SideWhy;
   include: boolean;
   matched?: CatalogOpening;
   via: 'tags' | 'moves' | 'none';
@@ -21,14 +26,23 @@ export function prepareCandidates(catalog: Catalog, chapters: ParsedChapter[]): 
     const tree = chapter.supported ? buildTree(chapter.game, chapter.meta.orientation ?? 'white') : undefined;
     const m = matchChapter(catalog, chapter.meta, tree);
     const playable = !!tree && tree.nodes.length > 1;
+    const side = suggestChapterSide(chapter.meta, m.opening);
     return {
       chapter,
-      color: suggestChapterColor(chapter.meta, m.opening),
+      color: null,
+      suggested: side.color,
+      why: side.why,
       include: playable,
       matched: m.opening,
       via: m.via,
     };
   });
+}
+
+/** An import can be saved once something is picked and every picked chapter has a side the user chose. */
+export function canImport(cands: readonly ImportCandidate[]): boolean {
+  const picked = cands.filter((c) => c.include);
+  return picked.length > 0 && picked.every((c) => c.color !== null);
 }
 
 /** The user chose the colour: every chapter is learned from that side, whatever the study's orientation. */
@@ -56,6 +70,7 @@ export async function importCandidates(
   now: number,
 ): Promise<{ ids: number[]; created: number }> {
   const picked = candidates.filter((c) => c.include);
+  if (picked.some((c) => c.color === null)) throw new Error('Choose a side for every chapter first');
   const ids: number[] = [];
   let created = 0;
   const colors: Color[] = ['white', 'black'];

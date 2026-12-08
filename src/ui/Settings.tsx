@@ -129,6 +129,16 @@ export function SettingsPage() {
           </label>
           <label className="field-row">
             <span>
+              {t('roundsSetting')}
+              <small className="muted block">{t('roundsHint')}</small>
+            </span>
+            <select value={settings.learnPasses} onChange={(e) => void setSetting('learnPasses', Number(e.target.value) === 1 ? 1 : 2)} data-testid="learn-passes">
+              <option value={2}>{t('roundsOption2')}</option>
+              <option value={1}>{t('roundsOption1')}</option>
+            </select>
+          </label>
+          <label className="field-row">
+            <span>
               {t('coverageSetting')}
               <small className="muted block">{t('coverageSettingHint')}</small>
             </span>
