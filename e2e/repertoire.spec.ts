@@ -150,6 +150,7 @@ async function readMoreRoundTrip(box: Locator) {
   const short = (await text.textContent())!;
   expect(short.match(/[.!?](\s|$)/g)!.length).toBeLessThanOrEqual(3);
   expect(short.trim()).toMatch(/[.!?]$/); // cut at a sentence boundary
+  await box.screenshot({ path: 'docs/screenshots/18-wikibooks-read-more.png' });
   await box.getByTestId('read-more').click();
   await expect(text).toHaveAttribute('data-expanded', 'true');
   expect((await text.textContent())!.length).toBeGreaterThan(short.length);
