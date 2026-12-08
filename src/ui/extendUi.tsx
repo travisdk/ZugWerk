@@ -148,7 +148,7 @@ export function ExtensionBox({
     );
   }
   const { s } = state;
-  const moves = s.moves.map((m) => `${nextMoveLabel(tree, s.nodeId, m.san)} (${Math.max(1, Math.round(m.share * 100))} %)`).join(', ');
+  const moves = s.moves.map((m) => `${nextMoveLabel(tree, s.nodeId, m.san)} (${Math.max(1, Math.round(m.share * 100))}\u00a0%)`).join(', ');
   const side = t(otherColor(row.color));
   return (
     <div className="extend-box" role="region" aria-label={t('extTitle')} data-testid="extend-box" data-turn={s.turn}>

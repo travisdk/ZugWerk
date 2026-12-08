@@ -75,6 +75,22 @@ is yours).
   same move choice as the builder; the new moves become cards in Train.
 - Explorer answers are cached in SQLite for 30 days, are asked for one at a time with a pause, and a
   "too many requests" answer makes the app wait a minute and carry on.
+- **The app offers to build on.** When one of the user's lines ends in a position that real games at the
+  user's level reach often and go on from, the app says so ("Your line stops here, but the game goes on.
+  White usually plays: 2.dxe5 (78 %) ...") with *Build on from here*, *Not now* and *My line should stop
+  here*. It shows in Learn when a line is complete, on the receipt after an import of a short line, as a
+  note on the opening's page and a *Can be extended* mark on My repertoire (and a count on Home), and as
+  one line after a training session. *Build on from here* starts the repertoire builder at that position
+  (same move choice, engine check and preview as the guide; the level and thoroughness come from Settings
+  and are asked once) and adds the new moves to the same opening, leaving cards and progress alone.
+  *My line should stop here* is stored per opening (`opening_stop`, by position) and never suggested or
+  counted as a gap again; it can be removed on the opening's page. Not signed in, only stored answers
+  are used and short lines get a hint to sign in; with no net there is no offer and no error. Everything
+  runs in the background and never delays Learn or Drill. Thresholds (`src/core/extend.ts`): the position
+  is reached in at least 2 % of the games, at least 50 games are played from it, at most 3 moves are named,
+  a repertoire covering under 50 % "can be extended", up to 8 of the user's own moves are added at a time.
+  Coverage = the share of games that reach a position where the repertoire has a move or the user stopped
+  on purpose; figures are stored (`opening_coverage`) and refreshed after 7 days or when the tree changes.
 - An optional **evaluation bar** in Learn mode (Settings, off by default).
 
 ### Chess engine
