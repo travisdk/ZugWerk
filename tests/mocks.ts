@@ -1,0 +1,51 @@
+import type { HttpClient, HttpResponse } from '../src/core/lichess';
+import type { ChapterRow, IndexStore, StudyRow } from '../src/core/indexer';
+
+export function res(status: number, body = '', headers: Record<string, string> = {}): HttpResponse {
+  const h = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+  return { status, headers: { get: (n) => h.get(n.toLowerCase()) ?? null }, text: async () => body };
+}
+
+export interface MockRoute {
+  (method: string, url: string, headers: Record<string, string>): HttpResponse | undefined;
+}
+
+export class MockHttp implements HttpClient {
+  calls: { method: string; url: string; headers: Record<string, string> }[] = [];
+  routes: MockRoute[] = [];
+  async request(method: 'GET' | 'HEAD', url: string, headers: Record<string, string> = {}) {
+    this.calls.push({ method, url, headers });
+    for (const r of this.routes) {
+      const out = r(method, url, headers);
+      if (out) return out;
+    }
+    return res(404);
+  }
+  count(method: string, part: string) {
+    return this.calls.filter((c) => c.method === method && c.url.includes(part)).length;
+  }
+}
+
+export class MemoryIndexStore implements IndexStore {
+  studies = new Map<string, StudyRow>();
+  chapters = new Map<string, ChapterRow[]>();
+  listed = new Map<string, number>();
+  async getStudy(id: string) {
+    return this.studies.get(id);
+  }
+  async putStudy(row: StudyRow) {
+    this.studies.set(row.id, { ...row });
+  }
+  async pendingStudies(author: string) {
+    return [...this.studies.values()].filter((s) => s.author === author && s.state !== 'ready');
+  }
+  async replaceChapters(studyId: string, chapters: ChapterRow[]) {
+    this.chapters.set(studyId, chapters);
+  }
+  async getAuthorListedAt(a: string) {
+    return this.listed.get(a) ?? null;
+  }
+  async setAuthorListedAt(a: string, at: number) {
+    this.listed.set(a, at);
+  }
+}

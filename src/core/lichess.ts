@@ -1,0 +1,149 @@
+import { LICHESS_BASE, LICHESS_EXPLORER } from './config';
+
+/** Minimal HTTP surface so tests can mock Lichess and the app can use Tauri's HTTP plugin. */
+export interface HttpResponse {
+  status: number;
+  headers: { get(name: string): string | null };
+  text(): Promise<string>;
+}
+export interface HttpClient {
+  request(method: 'GET' | 'HEAD', url: string, headers?: Record<string, string>): Promise<HttpResponse>;
+}
+
+export class LichessError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+export const isRateLimited = (e: unknown) => e instanceof LichessError && e.status === 429;
+export const isAuthRequired = (e: unknown) => e instanceof LichessError && (e.status === 401 || e.status === 403);
+
+export interface StudyRef {
+  studyId: string;
+  chapterId?: string;
+}
+
+/** Recognise Lichess study or chapter links (including /embed/ and trailing parts). */
+export function parseStudyUrl(input: string): StudyRef | undefined {
+  const m = input
+    .trim()
+    .match(/^(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/(?:embed\/)?([A-Za-z0-9]{8})(?:\/([A-Za-z0-9]{8}))?(?:[/?#.].*)?$/);
+  if (!m) return undefined;
+  return { studyId: m[1]!, chapterId: m[2] };
+}
+
+export interface StudyMeta {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function parseStudyList(ndjson: string): StudyMeta[] {
+  const out: StudyMeta[] = [];
+  for (const line of ndjson.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const j = JSON.parse(line) as Partial<StudyMeta>;
+      if (typeof j.id === 'string' && typeof j.name === 'string') {
+        out.push({ id: j.id, name: j.name, createdAt: j.createdAt ?? 0, updatedAt: j.updatedAt ?? 0 });
+      }
+    } catch {
+      /* ignore partial line */
+    }
+  }
+  return out;
+}
+
+export const studyUrl = (studyId: string, chapterId?: string) =>
+  `${LICHESS_BASE}/study/${studyId}${chapterId ? '/' + chapterId : ''}`;
+
+export const authorUrl = (username: string) => `${LICHESS_BASE}/@/${username}`;
+
+export const studySearchUrl = (query: string) => `${LICHESS_BASE}/study/search?q=${encodeURIComponent(query)}`;
+
+export interface ExplorerMove {
+  san: string;
+  uci: string;
+  white: number;
+  draws: number;
+  black: number;
+  total: number;
+}
+
+export interface ExplorerResult {
+  total: number;
+  moves: ExplorerMove[];
+}
+
+export class LichessApi {
+  constructor(
+    private readonly http: HttpClient,
+    private readonly opts: { token?: () => string | undefined } = {},
+  ) {}
+
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    const h = { ...extra };
+    const t = this.opts.token?.();
+    if (t) h.Authorization = `Bearer ${t}`;
+    return h;
+  }
+
+  private async fetchOk(method: 'GET' | 'HEAD', url: string, extra?: Record<string, string>): Promise<HttpResponse> {
+    const res = await this.http.request(method, url, this.headers(extra));
+    if (res.status === 200) return res;
+    throw new LichessError(`Lichess answered ${res.status} for ${url}`, res.status);
+  }
+
+  /** All public studies of a user, newest first (ndjson endpoint). */
+  async listStudies(username: string): Promise<StudyMeta[]> {
+    const res = await this.fetchOk('GET', `${LICHESS_BASE}/api/study/by/${encodeURIComponent(username)}`, {
+      Accept: 'application/x-ndjson',
+    });
+    return parseStudyList(await res.text());
+  }
+
+  /** Cheap change check: the Last-Modified header of the study export. */
+  async studyLastModified(studyId: string): Promise<string | null> {
+    const res = await this.fetchOk('HEAD', `${LICHESS_BASE}/api/study/${studyId}.pgn`);
+    return res.headers.get('last-modified');
+  }
+
+  async exportStudy(studyId: string): Promise<{ pgn: string; lastModified: string | null }> {
+    const res = await this.fetchOk('GET', `${LICHESS_BASE}/api/study/${studyId}.pgn?clocks=false&source=false`);
+    return { pgn: await res.text(), lastModified: res.headers.get('last-modified') };
+  }
+
+  async exportChapter(studyId: string, chapterId: string): Promise<string> {
+    const res = await this.fetchOk('GET', `${LICHESS_BASE}/api/study/${studyId}/${chapterId}.pgn?clocks=false&source=false`);
+    return res.text();
+  }
+
+  /** Opening explorer (Lichess players). Needs a personal token on current Lichess. */
+  async explorer(fen: string, moves = 6): Promise<ExplorerResult> {
+    const url = `${LICHESS_EXPLORER}/lichess?variant=standard&fen=${encodeURIComponent(fen)}&moves=${moves}&topGames=0&recentGames=0`;
+    const res = await this.fetchOk('GET', url, { Accept: 'application/json' });
+    return parseExplorer(await res.text());
+  }
+}
+
+export function parseExplorer(json: string): ExplorerResult {
+  const j = JSON.parse(json) as {
+    white?: number;
+    draws?: number;
+    black?: number;
+    moves?: { san: string; uci: string; white: number; draws: number; black: number }[];
+  };
+  const moves = (j.moves ?? []).map((m) => ({
+    san: m.san,
+    uci: m.uci,
+    white: m.white,
+    draws: m.draws,
+    black: m.black,
+    total: m.white + m.draws + m.black,
+  }));
+  return { total: (j.white ?? 0) + (j.draws ?? 0) + (j.black ?? 0), moves };
+}
