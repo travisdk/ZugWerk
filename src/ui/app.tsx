@@ -1,7 +1,9 @@
 import { createContext, useContext } from 'react';
 import type { Catalog } from '../core/catalog';
 import type { AuthState, LichessAuth } from '../core/auth';
+import type { Engine } from '../core/engine';
 import type { LichessApi } from '../core/lichess';
+import type { ExplorerClient } from '../core/explorer';
 import type { IndexProgress } from '../core/indexer';
 import type { IndexPhase } from '../core/priority';
 import type { Repos, Settings } from '../data/repositories';
@@ -15,6 +17,10 @@ export interface AppCtx {
   setSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => Promise<void>;
   t: TFunc;
   api: LichessApi;
+  /** The built-in chess engine (analysis only; never talks to the user in engine terms). */
+  engine: Engine;
+  /** A fresh explorer client (cache in the database, one request at a time) for one piece of work; pass a signal to allow cancelling. */
+  makeExplorer: (opts?: { signal?: { aborted: boolean }; onWait?: (ms: number) => void }) => ExplorerClient;
   /** Lichess login. `authState` re-renders on change; `auth` has the actions. */
   auth: LichessAuth;
   authState: AuthState;

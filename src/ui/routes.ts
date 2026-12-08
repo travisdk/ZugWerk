@@ -11,5 +11,7 @@ export type Route =
   | { name: 'drill'; ids?: number[] }
   /** Tactics puzzles from an opening: a catalog path with a colour, or one of the user's own openings. */
   | { name: 'tactics'; path?: string[]; color?: Color; openingId?: number }
+  /** The guide that builds a repertoire from what is played; path and colour prefill the first step. */
+  | { name: 'build'; path?: string[]; color?: Color }
   | { name: 'problems' }
   | { name: 'settings' };

@@ -7,6 +7,8 @@ import { useApp } from './app';
 import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
 import { AboutPosition } from './AboutPosition';
+import { EvalBar } from './EvalBar';
+import { SOURCE_KEY } from './sourceText';
 import { useAsync, useKeys } from './hooks';
 import { sounds, setSoundEnabled } from './sound';
 
@@ -138,7 +140,10 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
     >
       <div className="two-col learn">
         <div className="col-board">
-          <Board fen={fen} orientation={row.color} lastMove={lastMove} shapes={curNode.shapes} testId="learn-board" />
+          <div className={settings.showEvalBar ? 'board-with-eval' : undefined}>
+            {settings.showEvalBar && <EvalBar fen={fen} orientation={row.color} />}
+            <Board fen={fen} orientation={row.color} lastMove={lastMove} shapes={curNode.shapes} testId="learn-board" />
+          </div>
           <YouAreIn fens={fens} />
           <ProgressBar value={lineNo / lines.length} label={t('progress')} />
         </div>
@@ -151,6 +156,11 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
               </div>
             )}
             <div className="comment-text">{curNode.comment || <span className="muted">{step === 0 ? t('learnStart') : t('noComment')}</span>}</div>
+            {step > 0 && curNode.source && SOURCE_KEY[curNode.source] && (
+              <div className="muted small move-source" data-testid="move-source" data-source={curNode.source}>
+                {t(SOURCE_KEY[curNode.source]!)}
+              </div>
+            )}
           </div>
           <AboutPosition fen={fen} />
 

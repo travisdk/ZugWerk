@@ -4,6 +4,8 @@ import { authorUrl } from '../core/lichess';
 import { languages } from '../i18n';
 import type { Lang } from '../i18n';
 import type { Settings } from '../data/repositories';
+import { LEVELS } from '../core/levels';
+import { LEVEL_KEY } from './levelText';
 import { useApp } from './app';
 import { ExternalLink, Page } from './components';
 import { useAsync } from './hooks';
@@ -113,6 +115,26 @@ export function SettingsPage() {
           </label>
           <label className="field-row">
             <span>
+              {t('levelSetting')}
+              <small className="muted block">{t('levelSettingHint')}</small>
+            </span>
+            <select value={settings.playerLevel} onChange={(e) => void setSetting('playerLevel', e.target.value as typeof settings.playerLevel)} data-testid="player-level">
+              {LEVELS.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {t(LEVEL_KEY[l.id])} ({l.range})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field-row">
+            <span>
+              {t('evalBarSetting')}
+              <small className="muted block">{t('evalBarHint')}</small>
+            </span>
+            <input type="checkbox" checked={settings.showEvalBar} onChange={(e) => void setSetting('showEvalBar', e.target.checked)} data-testid="eval-bar-setting" />
+          </label>
+          <label className="field-row">
+            <span>
               {t('retention')}: <strong>{Math.round(settings.retention * 100)}%</strong>
               <small className="muted block">{t('retentionHint')}</small>
             </span>
@@ -209,6 +231,13 @@ export function SettingsPage() {
             <ExternalLink href="https://en.wikibooks.org/wiki/Chess_Opening_Theory">en.wikibooks.org/wiki/Chess_Opening_Theory</ExternalLink>
             {' · '}
             <ExternalLink href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</ExternalLink>
+          </p>
+          <p data-testid="credit-stockfish">
+            {t('creditStockfish')} <ExternalLink href="https://stockfishchess.org">stockfishchess.org</ExternalLink>
+            {' · '}
+            <ExternalLink href="https://github.com/nmrugg/stockfish.js">stockfish.js</ExternalLink>
+            {' · '}
+            <ExternalLink href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</ExternalLink>
           </p>
           <p data-testid="credit-puzzles">
             {t('creditPuzzles')} <ExternalLink href="https://database.lichess.org/#puzzles">database.lichess.org</ExternalLink>

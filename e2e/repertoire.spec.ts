@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { makeSquare, makeUci, parseUci } from 'chessops/util';
@@ -115,6 +115,7 @@ test('"About this position" from Wikibooks on the opening page and in Learn mode
   await expect(family).toContainText('Caro-Kann');
   const credit = family.getByRole('link', { name: 'From Wikibooks, CC BY-SA' });
   await expect(credit).toHaveAttribute('href', /^https:\/\/en\.wikibooks\.org\/wiki\/Chess_Opening_Theory\//);
+  await readMoreRoundTrip(family);
 
   // Learn mode: the study's own comment first, the Wikibooks box under it
   await page.getByTestId('nav-home').click();
@@ -137,7 +138,25 @@ test('"About this position" from Wikibooks on the opening page and in Learn mode
   if (!(await box.evaluate((el) => (el as HTMLDetailsElement).open))) await box.locator('summary').click();
   await expect(box.locator('.about-text')).toContainText(/\w{4,}/);
   await expect(box.getByRole('link', { name: 'From Wikibooks, CC BY-SA' })).toBeVisible();
+  await readMoreRoundTrip(box);
 });
+
+/** Long texts show only the first sentences with "Read more"; the rest unfolds and folds again. */
+async function readMoreRoundTrip(box: Locator) {
+  const text = box.getByTestId('about-text');
+  await expect(box.getByTestId('read-more')).toBeVisible();
+  await expect(box.getByTestId('read-more')).toHaveText('Read more');
+  await expect(text).toHaveAttribute('data-expanded', 'false');
+  const short = (await text.textContent())!;
+  expect(short.match(/[.!?](\s|$)/g)!.length).toBeLessThanOrEqual(3);
+  expect(short.trim()).toMatch(/[.!?]$/); // cut at a sentence boundary
+  await box.getByTestId('read-more').click();
+  await expect(text).toHaveAttribute('data-expanded', 'true');
+  expect((await text.textContent())!.length).toBeGreaterThan(short.length);
+  await expect(box.getByTestId('read-more')).toHaveText('Show less');
+  await box.getByTestId('read-more').click();
+  await expect(text).toHaveAttribute('data-expanded', 'false');
+}
 
 const puzzleFile = JSON.parse(readFileSync(join(process.cwd(), 'src/data/puzzles/fam-caro-kann-defense.json'), 'utf8')) as PuzzleFile;
 const byId = new Map(puzzleFile.puzzles.map((p) => [p[0], p]));

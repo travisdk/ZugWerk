@@ -16,7 +16,15 @@ export function RepertoirePage() {
   const newAllowance = Math.max(0, settings.newPerDay - data.newToday);
 
   return (
-    <Page title={t('repertoireTitle')} subtitle={t('repertoireSubtitle')}>
+    <Page
+      title={t('repertoireTitle')}
+      subtitle={t('repertoireSubtitle')}
+      actions={
+        <button className="btn" onClick={() => go({ name: 'build' })} data-testid="build-from-repertoire">
+          {t('buildRepertoire')}
+        </button>
+      }
+    >
       {(['white', 'black'] as Color[]).map((color) => {
         const mine = data.rows.filter((r) => r.color === color);
         return (

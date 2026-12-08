@@ -42,19 +42,27 @@ export interface ExplorerTable {
   tail?: number;
 }
 
-export function mockExplorer(table: ExplorerTable) {
+/** The explorer's JSON answer for a query, from a table of positions (keyed by SAN path). */
+export function explorerAnswers(table: ExplorerTable): (q: Pick<ExplorerQuery, 'source' | 'fen'>) => string {
   const answers = new Map<string, Stat[]>();
   for (const source of ['masters', 'lichess'] as const) {
     for (const [path, stats] of Object.entries(table[source] ?? {})) answers.set(`${source}|${epd(fenAfter(path))}`, stats);
   }
+  return (q) => {
+    const stats = answers.get(`${q.source}|${epd(q.fen)}`) ?? [];
+    const sum = (k: 'white' | 'draws' | 'black') => stats.reduce((n, s) => n + s[k], 0);
+    const moves = stats.map((s) => ({ ...s, uci: playSanNode(q.fen, s.san)!.uci }));
+    return JSON.stringify({ white: sum('white') + (stats.length ? (table.tail ?? 0) : 0), draws: sum('draws'), black: sum('black'), moves });
+  };
+}
+
+export function mockExplorer(table: ExplorerTable) {
+  const answer = explorerAnswers(table);
   const requests: ExplorerQuery[] = [];
   const fetcher: ExplorerFetcher = {
     async explorerRaw(q) {
       requests.push(q);
-      const stats = answers.get(`${q.source}|${epd(q.fen)}`) ?? [];
-      const sum = (k: 'white' | 'draws' | 'black') => stats.reduce((n, s) => n + s[k], 0);
-      const moves = stats.map((s) => ({ ...s, uci: playSanNode(q.fen, s.san)!.uci }));
-      return JSON.stringify({ white: sum('white') + (stats.length ? (table.tail ?? 0) : 0), draws: sum('draws'), black: sum('black'), moves });
+      return answer(q);
     },
   };
   const store = new Map<string, { body: string; fetchedAt: number }>();

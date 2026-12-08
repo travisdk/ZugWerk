@@ -10,6 +10,8 @@ import { DueTactics } from './Tactics';
 import { tacticsQuota } from '../core/puzzle';
 import type { PuzzleCardRow } from '../data/repositories';
 import { setSoundEnabled, sounds } from './sound';
+import { WhyPanel } from './Why';
+import type { WhyMove } from './Why';
 
 const AUTO_MOVE_MS = 260;
 
@@ -25,7 +27,8 @@ interface Loaded {
 export function DrillPage({ ids }: { ids?: number[] }) {
   const { repos, settings, go, bump } = useApp();
   const [stage, setStage] = useState<'openings' | 'tactics'>('openings');
-  const { data } = useAsync<Loaded | undefined>(async () => {
+  const [gen, setGen] = useState(0);
+  const { data } = useAsync<(Loaded & { gen: number }) | undefined>(async () => {
     const now = Date.now();
     const rows = await repos.openings.list();
     const pool = ids ? rows.filter((r) => ids.includes(r.id)) : rows;
@@ -41,17 +44,17 @@ export function DrillPage({ ids }: { ids?: number[] }) {
       const due = await repos.puzzles.due(now);
       tactics = due.slice(0, tacticsQuota(due.length, await repos.puzzles.reviewsToday(now), settings.tacticsPerDay));
     }
-    return { session: new DrillSession(plan, new Map(openings.map((o) => [o.id, o])), settings.retention), openings: new Map(openings.map((o) => [o.id, o])), tactics };
-  }, []);
+    return { session: new DrillSession(plan, new Map(openings.map((o) => [o.id, o])), settings.retention), openings: new Map(openings.map((o) => [o.id, o])), tactics, gen };
+  }, [gen]);
 
-  if (!data) return <main className="page" />;
+  if (!data || data.gen !== gen) return <main className="page" />;
   const finishTactics = () => {
     bump();
     go({ name: 'home' });
   };
   if (data.tactics.length > 0 && (stage === 'tactics' || data.session.plan.items.length === 0)) return <DueTactics rows={data.tactics} onFinish={finishTactics} />;
   if (data.session.plan.items.length === 0) return <NothingToDo onHome={() => go({ name: 'home' })} />;
-  return <DrillBody loaded={data} onTactics={data.tactics.length > 0 ? () => setStage('tactics') : undefined} />;
+  return <DrillBody key={gen} loaded={data} onTactics={data.tactics.length > 0 ? () => setStage('tactics') : undefined} onReload={() => setGen((g) => g + 1)} />;
 }
 
 function NothingToDo({ onHome }: { onHome: () => void }) {
@@ -68,7 +71,7 @@ function NothingToDo({ onHome }: { onHome: () => void }) {
   );
 }
 
-function DrillBody({ loaded, onTactics }: { loaded: Loaded; onTactics?: () => void }) {
+function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?: () => void; onReload: () => void }) {
   const { session, openings } = loaded;
   const { repos, t, go, bump, settings } = useApp();
   const [tick, setTick] = useState(0);
@@ -83,6 +86,9 @@ function DrillBody({ loaded, onTactics }: { loaded: Loaded; onTactics?: () => vo
   const [orientation, setOrientation] = useState<'white' | 'black'>(openings.get(session.plan.items[0]!.openingId)!.color);
   const [openingName, setOpeningName] = useState('');
   const [summary, setSummary] = useState<SessionSummary | undefined>();
+  /** The move the user got wrong in the current question, for "Why is my move bad?". */
+  const [wrong, setWrong] = useState<{ mine: WhyMove; nodeId: number; openingId: number; fenBefore: string; repertoire: { san: string; uci: string } } | undefined>();
+  const [explaining, setExplaining] = useState(false);
   const shownAt = useRef(0);
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
   const alive = useRef(true);
@@ -125,6 +131,11 @@ function DrillBody({ loaded, onTactics }: { loaded: Loaded; onTactics?: () => vo
     setFen(s.node.fenBefore);
     setArrow(undefined);
     setFeedback(undefined);
+    setLastMove(undefined);
+    if (!s.revealed) {
+      setWrong(undefined);
+      setExplaining(false);
+    }
     setPhase(s.revealed ? 'revealed' : 'ask');
     shownAt.current = performance.now();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -163,6 +174,7 @@ function DrillBody({ loaded, onTactics }: { loaded: Loaded; onTactics?: () => vo
         if (sq) setArrow(sq);
         setFeedback({ kind: 'bad', text: t('notQuite', { move: out.expected }) });
         setPhase('revealed');
+        setWrong((w) => w ?? { mine: { san: played.san, uci: played.uci, fen: played.fen }, nodeId: s.node.id, openingId: s.openingId, fenBefore: s.node.fenBefore, repertoire: { san: s.node.san, uci: s.node.uci } });
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -194,17 +206,17 @@ function DrillBody({ loaded, onTactics }: { loaded: Loaded; onTactics?: () => vo
   useKeys(
     {
       h: hint,
-      Enter: () => (phase === 'revealed' ? showMe() : phase === 'done' ? quit() : undefined),
-      ' ': () => (phase === 'revealed' ? showMe() : phase === 'done' ? quit() : undefined),
+      Enter: () => (phase === 'revealed' && !explaining ? showMe() : phase === 'done' ? quit() : undefined),
+      ' ': () => (phase === 'revealed' && !explaining ? showMe() : phase === 'done' ? quit() : undefined),
       Escape: quit,
     },
-    [hint, showMe, quit, phase],
+    [hint, showMe, quit, phase, explaining],
   );
 
   const progress = session.progress;
   const interactive = useMemo(
-    () => (phase === 'ask' || phase === 'revealed' ? { color: orientation, onMove: (orig: string, dest: string) => handleMove(orig, dest) } : null),
-    [phase, orientation, handleMove],
+    () => (!explaining && (phase === 'ask' || phase === 'revealed') ? { color: orientation, onMove: (orig: string, dest: string) => handleMove(orig, dest) } : null),
+    [phase, orientation, handleMove, explaining],
   );
 
   if (phase === 'done' && summary) {
@@ -248,10 +260,42 @@ function DrillBody({ loaded, onTactics }: { loaded: Loaded; onTactics?: () => vo
             <button className="btn" onClick={hint} disabled={phase !== 'ask'} data-testid="hint">
               {t('hint')} <kbd>H</kbd>
             </button>
-            <button className="btn" onClick={showMe} disabled={phase !== 'revealed'} data-testid="show-me">
+            <button className="btn" onClick={showMe} disabled={phase !== 'revealed' || explaining} data-testid="show-me">
               {t('showMe')} <kbd>Enter</kbd>
             </button>
+            {phase === 'revealed' && wrong && !explaining && (
+              <button className="btn" onClick={() => setExplaining(true)} data-testid="why-btn">
+                {t('whyButton')}
+              </button>
+            )}
           </div>
+          {explaining && wrong && (
+            <WhyPanel
+              key={`${wrong.nodeId}-${wrong.mine.uci}`}
+              openingId={wrong.openingId}
+              nodeId={wrong.nodeId}
+              fenBefore={wrong.fenBefore}
+              mine={wrong.mine}
+              repertoire={wrong.repertoire}
+              show={(f, lm) => {
+                setArrow(undefined);
+                setFen(f);
+                setLastMove(lm);
+              }}
+              close={() => {
+                setExplaining(false);
+                setFen(wrong.fenBefore);
+                setLastMove(undefined);
+                const sq = sanToSquares(wrong.fenBefore, wrong.repertoire.san);
+                if (sq) setArrow(sq);
+                setNonce((n) => n + 1);
+              }}
+              accepted={() => {
+                bump();
+                setTimeout(onReload, 1200);
+              }}
+            />
+          )}
         </div>
       </div>
     </Page>

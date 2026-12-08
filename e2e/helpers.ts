@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { CARO_STUDY_PGN } from '../tests/fixtures/pgn';
 
-export const TEST_CONFIG = { startDelayMs: 100, indexerDelayMs: 0, rateLimitWaitMs: 300, fakeLogin: true };
+export const TEST_CONFIG = { startDelayMs: 100, indexerDelayMs: 0, rateLimitWaitMs: 300, explorerDelayMs: 0, fakeLogin: true };
 
 export interface Mocks {
   /** auth: always 401. ok: always data. login: 401 until a Bearer token is sent (like real Lichess). */
@@ -122,4 +122,38 @@ export const SAN_SQUARES: Record<string, [string, string]> = {
   e6: ['e7', 'e6'],
   c5: ['c6', 'c5'],
   cxd5: ['c6', 'd5'],
+  Bb5: ['f1', 'b5'],
+  Ba4: ['b5', 'a4'],
+  Nxe5: ['f3', 'e5'],
 };
+
+/** Positions where the (scripted) engine says something specific, keyed by the first four FEN fields; every other position is level. */
+export interface EngineScript {
+  byFen: Record<string, { cp?: number; mate?: number; pv: string[] }>;
+  fallbackCp?: number;
+}
+
+/** Replace the chess engine in the page with a scripted one, so end-to-end tests do not depend on engine strength. */
+export async function mockEngine(page: Page, script: EngineScript) {
+  await page.addInitScript((cfg) => {
+    const w = window as unknown as { __ZUGWERK_TEST__: Record<string, unknown> };
+    w.__ZUGWERK_TEST__.engineMock = (fen: string, opts?: { searchMoves?: string[] }) => {
+      const c = cfg.byFen[fen.split(' ').slice(0, 4).join(' ')];
+      const pv = c ? c.pv : [(opts && opts.searchMoves && opts.searchMoves[0]) || 'a2a3'];
+      const score = c && c.mate !== undefined ? { mate: c.mate } : { cp: c ? (c.cp ?? 0) : (cfg.fallbackCp ?? 20) };
+      return { lines: pv.length ? [{ move: pv[0], score, pv, depth: 12, rank: 1 }] : [] };
+    };
+  }, script);
+}
+
+/** Answer the Lichess explorer from a table of positions (see tests/mockExplorer.ts); the user is "signed in" for it. */
+export async function mockExplorerTable(page: Page, answer: (q: { source: 'masters' | 'lichess'; fen: string }) => string, requests: string[] = []) {
+  await page.route('**/explorer.lichess.ovh/**', (route) => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type,accept', 'access-control-allow-methods': 'GET' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const url = new URL(route.request().url());
+    const source = url.pathname.endsWith('/masters') ? 'masters' : 'lichess';
+    requests.push(`${source} ${url.searchParams.get('fen')}`);
+    return route.fulfill({ status: 200, body: answer({ source, fen: url.searchParams.get('fen')! }), headers: { ...headers, 'content-type': 'application/json' } });
+  });
+}

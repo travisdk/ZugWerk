@@ -6,6 +6,9 @@ import { Indexer } from './core/indexer';
 import type { IndexProgress } from './core/indexer';
 import type { IndexPhase } from './core/priority';
 import { LichessApi } from './core/lichess';
+import { ExplorerClient } from './core/explorer';
+import type { AnalyseOptions, Analysis, Engine } from './core/engine';
+import { sharedEngine } from './data/stockfishWorker';
 import { createAuth } from './data/authEnv';
 import { createHttp } from './data/http';
 import { Repos } from './data/repositories';
@@ -23,8 +26,11 @@ interface TestConfig {
   startDelayMs?: number;
   indexerDelayMs?: number;
   rateLimitWaitMs?: number;
+  explorerDelayMs?: number;
   /** Pretend the browser sign-in succeeded (no real Lichess in tests). */
   fakeLogin?: boolean;
+  /** Replace the chess engine with a scripted one (deterministic end-to-end tests). */
+  engineMock?: (fen: string, opts?: AnalyseOptions) => Analysis;
 }
 const testConfig = (): TestConfig | undefined => (window as unknown as { __ZUGWERK_TEST__?: TestConfig }).__ZUGWERK_TEST__;
 
@@ -44,6 +50,17 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
   const authState = useSyncExternalStore(auth.subscribe, () => auth.state);
   useEffect(() => void auth.init(), [auth]);
   const api = useMemo(() => new LichessApi(http, { token: () => auth.token, onUnauthorized: () => void auth.handleUnauthorized() }), [http, auth]);
+
+  const engine = useMemo<Engine>(() => {
+    const mock = testConfig()?.engineMock;
+    if (mock) return { analyse: async (fen, opts) => mock(fen, opts), stop: () => undefined, dispose: () => undefined };
+    // started the first time something needs it, so the app opens as fast as before
+    return { analyse: (fen, opts) => sharedEngine().analyse(fen, opts), stop: () => sharedEngine().stop(), dispose: () => undefined };
+  }, []);
+  const makeExplorer = useCallback<AppCtx['makeExplorer']>(
+    (opts) => new ExplorerClient(api, repos.explorerCache, { signal: opts?.signal, onWait: opts?.onWait, ...(testConfig()?.explorerDelayMs !== undefined ? { delayMs: testConfig()!.explorerDelayMs, rateLimitWaitMs: testConfig()!.rateLimitWaitMs } : {}) }),
+    [api, repos],
+  );
 
   const route = stack.at(-1)!;
   const go = useCallback((r: Route) => {
@@ -119,7 +136,7 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
     };
   }, [api, catalog, http, repos, reindexKey, settings.indexCurated]);
 
-  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, auth, authState, route, go, back, version, bump, indexing, indexPhase, setIndexFocus, reindex };
+  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, engine, makeExplorer, auth, authState, route, go, back, version, bump, indexing, indexPhase, setIndexFocus, reindex };
   const nav = (name: Route['name'], label: string, extra?: string) => (
     <button className={`nav-item ${route.name === name ? 'active' : ''}`} onClick={() => go({ name } as Route)} data-testid={`nav-${name}`}>
       {label}

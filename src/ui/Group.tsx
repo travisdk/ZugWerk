@@ -69,6 +69,11 @@ export function GroupPage({ path }: { path: string[] }) {
               </button>
             </p>
           )}
+          <p className="actions tight">
+            <button className="btn" onClick={() => go({ name: 'build', path: group.path, color })} data-testid="build-btn">
+              {t('buildRepertoire')}
+            </button>
+          </p>
           <AboutPosition fen={group.opening.fen} />
           <ChaptersSection path={group.path} title={group.title} color={color} />
           <ExplorerSection fen={group.opening.fen} />

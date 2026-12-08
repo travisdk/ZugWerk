@@ -494,6 +494,49 @@ export class OpeningRepo {
     await this.saveTree(id, tree);
   }
 
+  /**
+   * Use another move of the user's in a position: the old move, everything that followed it and its cards are
+   * removed, and the new move takes its place (ids are renumbered; other cards keep their progress).
+   * Returns the id of the new move, or undefined when the node is not one of the user's moves.
+   */
+  async replaceUserMove(id: number, nodeId: number, move: { san: string; uci: string; fen: string }): Promise<number | undefined> {
+    const op = await this.get(id);
+    const tree = op ? await this.getTree(id, op.color) : undefined;
+    const old = tree?.nodes[nodeId];
+    if (!tree || !old || !old.isUserMove || old.parent === null) return undefined;
+    const drop = new Set<number>();
+    const mark = (i: number) => {
+      drop.add(i);
+      tree.nodes[i]!.children.forEach(mark);
+    };
+    mark(nodeId);
+    const idMap = new Map<number, number>();
+    const nodes: MoveNodeData[] = [];
+    for (const n of tree.nodes) {
+      if (drop.has(n.id)) continue;
+      idMap.set(n.id, nodes.length);
+      nodes.push({ ...n, id: nodes.length, parent: n.parent === null ? null : idMap.get(n.parent)!, children: [] });
+    }
+    const newId = nodes.length;
+    nodes.push({
+      id: newId,
+      parent: idMap.get(old.parent)!,
+      ply: old.ply,
+      san: move.san,
+      uci: move.uci,
+      fenBefore: old.fenBefore,
+      fen: move.fen,
+      comment: '',
+      shapes: [],
+      isUserMove: true,
+      children: [],
+      source: 'user',
+    });
+    for (const n of nodes) if (n.parent !== null) nodes[n.parent]!.children.push(n.id);
+    await this.rewrite(id, { ...tree, nodes }, idMap);
+    return newId;
+  }
+
   async rename(id: number, name: string): Promise<void> {
     await this.db.execute(`UPDATE user_opening SET name = ? WHERE id = ?`, [name, id]);
   }
