@@ -8,6 +8,7 @@ import { App } from './App';
 import { APP_NAME } from './core/config';
 import { buildCatalog, parseTsv } from './core/catalog';
 import { openDriver } from './data/drivers';
+import { runEngineSelftestIfRequested } from './data/selftest';
 import { Repos } from './data/repositories';
 import { migrate } from './data/schema';
 import a from './assets/openings/a.tsv?raw';
@@ -24,6 +25,7 @@ root.render(
 );
 
 async function boot() {
+  if (await runEngineSelftestIfRequested()) return;
   const db = await openDriver();
   await migrate(db);
   const repos = new Repos(db);

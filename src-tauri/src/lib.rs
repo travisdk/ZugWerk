@@ -1,5 +1,6 @@
 mod oauth;
 mod secrets;
+mod selftest;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -14,7 +15,9 @@ pub fn run() {
             secrets::secret_delete,
             oauth::oauth_prepare,
             oauth::oauth_wait,
-            oauth::oauth_cancel
+            oauth::oauth_cancel,
+            selftest::selftest_requested,
+            selftest::selftest_done
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zugwerk");
