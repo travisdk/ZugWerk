@@ -5,7 +5,8 @@ export type Route =
   | { name: 'home'; color?: Color }
   | { name: 'repertoire' }
   | { name: 'group'; path: string[] }
-  | { name: 'opening'; id: number }
+  /** `switchColor` opens the "switch side" question straight away (from the colour mark in Learn). */
+  | { name: 'opening'; id: number; switchColor?: boolean }
   | { name: 'add'; prefill?: string }
   | { name: 'learn'; id: number; focusNode?: number }
   | { name: 'drill'; ids?: number[] }

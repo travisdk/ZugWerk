@@ -17,7 +17,7 @@ import { forceColor } from '../data/importer';
 import { hasPuzzles } from '../data/puzzleStore';
 import type { Color } from '../core/types';
 import { AboutPosition } from './AboutPosition';
-import { ColorPicker, useColorChoice } from './color';
+import { ColorPicker, useColorChoice, useFlip } from './color';
 
 const CHILD_LIMIT = 24;
 
@@ -31,6 +31,7 @@ export function GroupPage({ path }: { path: string[] }) {
     return () => setIndexFocus(undefined);
   }, [path.join('|'), setIndexFocus]); // eslint-disable-line react-hooks/exhaustive-deps
   const [color, setColor] = useColorChoice(path[0]!, group ? suggestColor(group.opening) : 'white');
+  const flip = useFlip(color);
   if (!group) return <Page title={t('notFound')}>{null}</Page>;
 
   const kids = showAll ? group.children : group.children.slice(0, CHILD_LIMIT);
@@ -56,7 +57,8 @@ export function GroupPage({ path }: { path: string[] }) {
     >
       <div className="two-col">
         <div className="col-board">
-          <Board fen={group.opening.fen} orientation={color} animate={false} testId="group-board" />
+          <div className="board-bar">{flip.button}</div>
+          <Board fen={group.opening.fen} orientation={flip.orientation} animate={false} testId="group-board" />
           <YouAreIn opening={group.opening} />
           <div className="muted moves-line">{group.opening.pgn}</div>
         </div>

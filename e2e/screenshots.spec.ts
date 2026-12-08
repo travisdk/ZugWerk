@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { SIMPLE_WHITE_PGN } from '../tests/fixtures/pgn';
-import { mockNetwork, playMove } from './helpers';
+import { chooseSide, mockNetwork, playExpected, playLearnLine, playMove } from './helpers';
 import type { PuzzleFile } from '../src/core/puzzleData';
 
 /** Screenshots for docs/screenshots. They also check that each screen is really showing what it should. */
@@ -37,8 +37,7 @@ test('screenshots of the new screens', async ({ page }) => {
   // Learn mode with the Wikibooks box: Black's Advance chapter, at 1...c6
   await page.getByTestId('learn-this').first().click();
   await expect(page.getByTestId('learn-board')).toBeVisible();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await playExpected(page, 'black');
   await expect(page.getByTestId('about-position')).toBeVisible();
   if (!(await page.getByTestId('about-position').evaluate((el) => (el as HTMLDetailsElement).open))) await page.getByTestId('about-position').locator('summary').click();
   await shot(page, '06-learn-wikibooks');
@@ -46,8 +45,9 @@ test('screenshots of the new screens', async ({ page }) => {
   // A white opening too, learned to the end so something is due
   await page.getByTestId('nav-add').click();
   await page.getByTestId('add-input').fill(SIMPLE_WHITE_PGN);
+  await chooseSide(page, 'white');
   await page.getByTestId('add-confirm').click();
-  for (let i = 0; i < 20 && !(await page.getByTestId('line-done').isVisible()); i++) await page.keyboard.press('ArrowRight');
+  await playLearnLine(page, 'white');
   await expect(page.getByTestId('line-done')).toBeVisible();
 
   await page.getByTestId('nav-home').click();

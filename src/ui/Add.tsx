@@ -5,10 +5,11 @@ import { parseChapters } from '../core/pgn';
 import { buildLines } from '../core/tree';
 import type { OpeningTree } from '../core/types';
 import type { UserOpeningRow } from '../data/repositories';
-import { importCandidates, prepareCandidates } from '../data/importer';
+import { canImport, chapterEndFen, importCandidates, prepareCandidates } from '../data/importer';
 import type { ImportCandidate } from '../data/importer';
 import { useApp } from './app';
 import { Page } from './components';
+import { SideChoice } from './color';
 import { ExtensionBox, loadSuggestion, useSuggestion } from './extendUi';
 
 interface Loaded {
@@ -185,6 +186,7 @@ export function AddPage({ prefill }: { prefill?: string }) {
         <section className="panel" data-testid="add-preview" aria-labelledby="chapters-h">
           <h2 id="chapters-h">{loaded.studyTitle ?? t('chaptersFound')}</h2>
           {loaded.author && <p className="muted">{t('by', { author: loaded.author })}</p>}
+          {loaded.candidates.filter((c) => c.include).length <= 1 && <h3 className="side-heading">{t('sideQuestion')}</h3>}
           <ul className="import-list">
             {loaded.candidates.map((c, i) => (
               <li key={i} className={`import-row ${c.include ? '' : 'off'}`}>
@@ -195,27 +197,29 @@ export function AddPage({ prefill }: { prefill?: string }) {
                     {c.matched && <span className="muted small"> · {c.matched.name}</span>}
                   </span>
                 </label>
-                <div className="segmented" role="group" aria-label={t('yourColour')}>
-                  <button className={c.color === 'white' ? 'on' : ''} onClick={() => update(i, { color: 'white' })} aria-pressed={c.color === 'white'}>
-                    {t('white')}
-                  </button>
-                  <button className={c.color === 'black' ? 'on' : ''} onClick={() => update(i, { color: 'black' })} aria-pressed={c.color === 'black'}>
-                    {t('black')}
-                  </button>
-                </div>
+                {c.include && (
+                  <>
+                    {loaded.candidates.length > 1 && <h3 className="side-heading">{t('sideQuestion')}</h3>}
+                    <SideChoice value={c.color} suggested={c.suggested} why={c.why} fen={chapterEndFen(c)} compact={loaded.candidates.length > 1} onChange={(color) => update(i, { color })} />
+                  </>
+                )}
               </li>
             ))}
           </ul>
-          <p className="muted small">{t('colourSuggested')}</p>
           {chosen.length > 0 && (
             <label className="field">
               <span>{t('nameOptional')}</span>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder={chosen.length === 1 ? (chosen[0]!.matched?.name ?? chosen[0]!.chapter.meta.name) : (loaded.studyTitle ?? '')} />
             </label>
           )}
-          <button className="btn primary huge" disabled={chosen.length === 0} onClick={() => void add()} data-testid="add-confirm">
+          <button className="btn primary huge" disabled={!canImport(loaded.candidates)} onClick={() => void add()} data-testid="add-confirm">
             {t('addToMine')}
           </button>
+          {chosen.length > 0 && !canImport(loaded.candidates) && (
+            <p className="muted small" role="status" data-testid="side-needed">
+              {t('sideChooseFirst')}
+            </p>
+          )}
         </section>
       )}
     </Page>

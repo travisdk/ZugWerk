@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { suggestColor } from '../core/catalog';
+import { playBoardMove, sanToSquares } from '../core/chessutil';
+import { meetsOpening } from '../core/colors';
+import { LEARN_AUTO_MS, LEARN_ROUND_PAUSE_MS, arrowVisible, attempt, autoStep, back, isLearned, nextRound, pending, show, startLine } from '../core/learnFlow';
+import type { FlowMove } from '../core/learnFlow';
+import { matchByMoves } from '../core/matching';
 import { buildLines, fensAlong } from '../core/tree';
 import type { OpeningTree } from '../core/types';
 import type { UserOpeningRow } from '../data/repositories';
@@ -6,6 +12,7 @@ import { userMoveIds } from '../data/importer';
 import { useApp } from './app';
 import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
+import { BoardBar, useFlip } from './color';
 import { AboutPosition } from './AboutPosition';
 import { EvalBar } from './EvalBar';
 import { ExtensionBox, useSuggestion } from './extendUi';
@@ -43,10 +50,17 @@ export function LearnPage({ id, focusNode }: { id: number; focusNode?: number })
   );
 }
 
+/** Timing of the walk-through; the tests make it quick. */
+function timing() {
+  const t = (window as unknown as { __ZUGWERK_TEST__?: { learnAutoMs?: number; learnRoundMs?: number } }).__ZUGWERK_TEST__;
+  return { autoMs: t?.learnAutoMs ?? LEARN_AUTO_MS, roundMs: t?.learnRoundMs ?? LEARN_ROUND_PAUSE_MS };
+}
+
 function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnData; focusNode?: number; onDone: () => void }) {
-  const { repos, t, bump, settings, go } = useApp();
+  const { repos, t, bump, settings, go, catalog } = useApp();
   const { row, tree } = data;
   const lines = useMemo(() => buildLines(tree), [tree]);
+  const { autoMs, roundMs } = timing();
   const initialLine = useMemo(() => {
     if (focusNode !== undefined) {
       const i = lines.findIndex((l) => l.nodes.includes(focusNode));
@@ -56,60 +70,72 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
     return firstNew >= 0 ? firstNew : 0;
   }, [lines, focusNode, data.learned]);
 
-  const [lineIdx, setLineIdx] = useState(initialLine);
+  const movesOf = (li: number): FlowMove[] => (lines[li]?.nodes ?? []).map((n) => ({ san: tree.nodes[n]!.san, isUser: tree.nodes[n]!.isUserMove }));
+  /** Where a line starts: the beginning it shares with the line before was already gone through. */
   const startStep = (li: number) => {
     const line = lines[li]!;
     if (focusNode !== undefined && li === initialLine) {
       const at = line.nodes.indexOf(focusNode);
-      if (at >= 0) return at; // show the position before the move in question
+      if (at >= 0) return at; // the position before the move in question
     }
     return line.newFrom;
   };
-  const [step, setStep] = useState(() => startStep(initialLine));
-  const [furthest, setFurthest] = useState(step);
+
+  const [lineIdx, setLineIdx] = useState(initialLine);
+  const [flow, setFlow] = useState(() => (lines.length ? startLine(movesOf(initialLine), { from: startStep(initialLine), passes: settings.learnPasses }) : startLine([])));
+  const [msg, setMsg] = useState<'wrong' | undefined>();
+  const [nonce, setNonce] = useState(0);
   const [addedNow, setAddedNow] = useState<number | null>(null);
   const [learnedLines, setLearnedLines] = useState(data.learned);
+  const [meetNote, setMeetNote] = useState(false);
   const marking = useRef(false);
+  const flip = useFlip(row.color);
 
   setSoundEnabled(settings.sound);
   const line = lines[lineIdx];
   const nodes = useMemo(() => line?.nodes ?? [], [line]);
-  const atEnd = step >= nodes.length;
-  const curNode = step > 0 ? tree.nodes[nodes[step - 1]!]! : tree.nodes[0]!;
-  const fens = useMemo(() => fensAlong(tree, nodes.slice(0, step)), [tree, nodes, step]);
+  const moves = useMemo(() => nodes.map((n) => ({ san: tree.nodes[n]!.san, isUser: tree.nodes[n]!.isUserMove })), [nodes, tree]);
+  const flowRef = useRef(flow);
+  flowRef.current = flow;
+  const movesRef = useRef(moves);
+  movesRef.current = moves;
+
+  const next = pending(moves, flow);
+  const waiting = flow.status === 'playing' && next === 'user';
+  const arrowOn = arrowVisible(flow);
+  const pendingNode = flow.step < nodes.length ? tree.nodes[nodes[flow.step]!]! : undefined;
+  // while waiting without the arrow, the comment of the move still to be played would give it away
+  const curNode = waiting && arrowOn && pendingNode ? pendingNode : flow.step > 0 ? tree.nodes[nodes[flow.step - 1]!]! : tree.nodes[0]!;
+  const fens = useMemo(() => fensAlong(tree, nodes.slice(0, flow.step)), [tree, nodes, flow.step]);
   const fen = fens.at(-1)!;
-  const lastMove: [string, string] | undefined = step > 0 ? [curNode.uci.slice(0, 2), curNode.uci.slice(2, 4)] : undefined;
+  const lastNode = flow.step > 0 ? tree.nodes[nodes[flow.step - 1]!]! : undefined;
+  const lastMove: [string, string] | undefined = lastNode ? [lastNode.uci.slice(0, 2), lastNode.uci.slice(2, 4)] : undefined;
+  const expected = waiting && pendingNode ? sanToSquares(pendingNode.fenBefore, pendingNode.san) : undefined;
+  const arrow = expected && arrowOn ? expected : undefined;
 
-  const forward = useCallback(() => {
-    if (!line) return;
-    if (step < nodes.length) {
-      const n = tree.nodes[nodes[step]!]!;
-      (n.san.includes('x') ? sounds.capture : sounds.move)();
-      setStep(step + 1);
-      setFurthest((f) => Math.max(f, step + 1));
-    } else if (lineIdx < lines.length - 1) {
-      const next = lineIdx + 1;
-      setLineIdx(next);
-      const s = lines[next]!.newFrom;
-      setStep(s);
-      setFurthest(s);
-      setAddedNow(null);
-    } else {
-      onDone();
-    }
-  }, [line, step, nodes, tree, lineIdx, lines, onDone]);
-
-  const backward = useCallback(() => setStep((s) => Math.max(0, s - 1)), []);
-
-  // Reaching the end of a line you stepped through turns its user moves into practice cards.
+  // the opponent's moves are played by the app, with a pause; a finished round starts again after a short while
   useEffect(() => {
-    if (!line || !atEnd || marking.current) return;
+    if (flow.status === 'playing' && pending(moves, flow) === 'opponent') {
+      const timer = setTimeout(() => {
+        const n = tree.nodes[nodes[flowRef.current.step]!];
+        if (n) (n.san.includes('x') ? sounds.capture : sounds.move)();
+        setFlow((f) => autoStep(movesRef.current, f));
+      }, autoMs);
+      return () => clearTimeout(timer);
+    }
+    if (flow.status === 'roundEnd') {
+      const timer = setTimeout(() => setFlow((f) => nextRound(movesRef.current, f)), roundMs);
+      return () => clearTimeout(timer);
+    }
+  }, [flow, moves, nodes, tree, autoMs, roundMs]);
+
+  // a line played right through from memory: its moves become practice cards
+  useEffect(() => {
+    if (!line || !isLearned(flow) || marking.current) return;
     const leaf = nodes.at(-1)!;
-    if (furthest < nodes.length) return;
     marking.current = true;
     (async () => {
-      const ids = userMoveIds(tree, nodes);
-      const created = await repos.cards.ensureCards(id, ids, Date.now());
+      const created = await repos.cards.ensureCards(id, userMoveIds(tree, nodes), Date.now());
       await repos.openings.markLineLearned(id, leaf, Date.now());
       setLearnedLines((s) => new Set(s).add(leaf));
       setAddedNow(created);
@@ -118,19 +144,90 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
       marking.current = false;
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [atEnd, lineIdx, furthest]);
+  }, [flow.status, lineIdx]);
+
+  // the first time an opening is learned from the side that usually meets it
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const seen = await repos.settings.getRaw(`meetNote:${id}`);
+      const opening = (row.catalogOpeningId ? catalog.byId.get(row.catalogOpeningId) : undefined) ?? matchByMoves(catalog, tree);
+      if (!alive || seen || !opening || !meetsOpening(suggestColor(opening), row.color)) return;
+      setMeetNote(true);
+      await repos.settings.setRaw(`meetNote:${id}`, true);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  function handleMove(orig: string, dest: string) {
+    const f = flowRef.current;
+    const node = f.step < nodes.length ? tree.nodes[nodes[f.step]!] : undefined;
+    if (!node || !node.isUserMove) return;
+    const played = playBoardMove(node.fenBefore, orig, dest);
+    const san = played && played.fen === node.fen ? node.san : (played?.san ?? '?');
+    const r = attempt(movesRef.current, f, san);
+    if (r.result === 'correct') {
+      (node.san.includes('x') ? sounds.capture : sounds.correct)();
+      setMsg(undefined);
+      setFlow(r.state);
+    } else {
+      sounds.wrong();
+      setMsg('wrong');
+      setNonce((n) => n + 1); // the piece goes back and the selection is forgotten
+      setFlow(r.state);
+    }
+  }
+
+  const showMove = () => {
+    const f = flowRef.current;
+    const node = f.step < nodes.length ? tree.nodes[nodes[f.step]!] : undefined;
+    if (!node?.isUserMove) return;
+    (node.san.includes('x') ? sounds.capture : sounds.move)();
+    setMsg(undefined);
+    setFlow(show(movesRef.current, f));
+  };
+  const goBack = () => {
+    setMsg(undefined);
+    setFlow((f) => back(movesRef.current, f));
+  };
+  const nextLine = () => {
+    if (lineIdx < lines.length - 1) {
+      const n = lineIdx + 1;
+      setLineIdx(n);
+      setFlow(startLine(movesOf(n), { from: lines[n]!.newFrom, passes: settings.learnPasses }));
+      setAddedNow(null);
+      setMsg(undefined);
+    } else {
+      onDone();
+    }
+  };
+  const done = flow.status === 'done';
+
+  useKeys({ ArrowLeft: goBack, Escape: onDone, ArrowRight: () => done && nextLine(), Enter: () => done && nextLine(), ' ': () => done && nextLine() }, [flow, lineIdx]);
 
   // at the end of a line that real games go on from: offer to build on (in the background, never in the way)
-  const ext = useSuggestion(row, tree, nodes.at(-1), atEnd && furthest >= nodes.length);
-
-  useKeys({ ArrowRight: forward, Enter: forward, ' ': forward, ArrowLeft: backward, Home: () => setStep(0), Escape: onDone }, [forward, backward, onDone]);
+  const ext = useSuggestion(row, tree, nodes.at(-1), done);
 
   if (!line) return <Page title={row.name}>{<p className="muted">{t('emptyOpening')}</p>}</Page>;
 
   const isLast = lineIdx === lines.length - 1;
   const lineNo = lineIdx + 1;
   const mine = curNode.isUserMove;
-  const sanList = nodes.map((nid, i) => ({ i, n: tree.nodes[nid]! }));
+  const sanList = nodes.slice(0, flow.step).map((nid, i) => ({ i, n: tree.nodes[nid]! }));
+  const prompt =
+    flow.status === 'roundEnd'
+      ? t(flow.outcome === 'repeat' ? 'learnRoundRepeat' : 'learnRoundNext')
+      : msg === 'wrong'
+        ? t('learnWrong')
+        : waiting
+          ? t(arrowOn ? 'learnYourMoveArrow' : 'learnYourMoveMemory')
+          : flow.status === 'playing' && next === 'opponent'
+            ? t('learnOpponentPlays')
+            : '';
+  const interactive = waiting ? { color: row.color, onMove: handleMove } : null;
 
   return (
     <Page
@@ -144,23 +241,41 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
     >
       <div className="two-col learn">
         <div className="col-board">
+          <BoardBar color={row.color} onChangeSide={row.sourceKind === 'built' ? undefined : () => go({ name: 'opening', id, switchColor: true })} flip={flip.button} />
           <div className={settings.showEvalBar ? 'board-with-eval' : undefined}>
-            {settings.showEvalBar && <EvalBar fen={fen} orientation={row.color} />}
-            <Board fen={fen} orientation={row.color} lastMove={lastMove} shapes={curNode.shapes} testId="learn-board" />
+            {settings.showEvalBar && <EvalBar fen={fen} orientation={flip.orientation} />}
+            <Board fen={fen} orientation={flip.orientation} lastMove={lastMove} shapes={arrow ? undefined : curNode.shapes} arrow={arrow} interactive={interactive} nonce={nonce} testId="learn-board" />
           </div>
           <YouAreIn fens={fens} />
           <ProgressBar value={lineNo / lines.length} label={t('progress')} />
         </div>
         <div className="col-side">
+          {meetNote && (
+            <p className="extend-box" role="status" data-testid="meet-note">
+              {t('meetNote', { side: t(row.color === 'white' ? 'whiteLc' : 'blackLc') })}
+            </p>
+          )}
+          <div
+            className={`learn-prompt ${msg === 'wrong' ? 'bad' : ''}`}
+            role="status"
+            data-testid="learn-prompt"
+            data-phase={flow.status === 'done' ? 'done' : flow.status === 'roundEnd' ? 'roundEnd' : waiting ? 'waiting' : 'auto'}
+            data-arrow={waiting && arrowOn ? 'true' : 'false'}
+            data-expected={waiting && expected ? `${expected.orig}${expected.dest}` : ''}
+            data-round={flow.pass}
+          >
+            {flow.passes > 1 && <span className="muted small">{t('learnRound', { a: flow.pass, b: flow.passes })} · </span>}
+            {prompt}
+          </div>
           <div className="comment-card" data-testid="comment">
-            {step > 0 && (
+            {(flow.step > 0 || (waiting && arrowOn)) && (
               <div className="comment-head">
                 <span className="move-label">{curNode.san}</span>
                 <span className={`pill ${mine ? 'mine' : 'theirs'}`}>{mine ? t('yourMove') : t('opponentMove')}</span>
               </div>
             )}
-            <div className="comment-text">{curNode.comment || <span className="muted">{step === 0 ? t('learnStart') : t('noComment')}</span>}</div>
-            {step > 0 && curNode.source && SOURCE_KEY[curNode.source] && (
+            <div className="comment-text">{curNode.comment || <span className="muted">{flow.step === 0 && !waiting ? t('learnStart') : t('noComment')}</span>}</div>
+            {flow.step > 0 && curNode.source && SOURCE_KEY[curNode.source] && (
               <div className="muted small move-source" data-testid="move-source" data-source={curNode.source}>
                 {t(SOURCE_KEY[curNode.source]!)}
               </div>
@@ -172,31 +287,42 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
             {sanList.map(({ i, n }) => (
               <li key={n.id}>
                 {n.ply % 2 === 1 && <span className="num">{Math.ceil(n.ply / 2)}.</span>}
-                <button className={`san ${i + 1 === step ? 'current' : ''} ${n.isUserMove ? 'mine' : ''}`} disabled={i + 1 > furthest} onClick={() => setStep(i + 1)}>
+                <span className={`san ${i + 1 === flow.step ? 'current' : ''} ${n.isUserMove ? 'mine' : ''}`} data-testid="learn-move">
                   {n.san}
-                </button>
+                </span>
               </li>
             ))}
           </ol>
 
-          {atEnd && (
+          {done && (
             <div className="line-done" data-testid="line-done">
               <strong>{t('lineDone')}</strong>
               {addedNow !== null && addedNow > 0 && <span> {t('cardsAdded', { n: addedNow })}</span>}
               {learnedLines.size >= lines.length && ext.state.kind === 'idle' && !ext.loading && <div>{t('allLinesDone')}</div>}
             </div>
           )}
-          {atEnd && <ExtensionBox state={ext.state} row={row} tree={tree} onBuild={(n) => go({ name: 'extend', id, node: n })} onDismiss={ext.dismiss} onStop={() => void ext.stop()} />}
+          {done && <ExtensionBox state={ext.state} row={row} tree={tree} onBuild={(n) => go({ name: 'extend', id, node: n })} onDismiss={ext.dismiss} onStop={() => void ext.stop()} />}
 
           <div className="nav-buttons">
-            <button className="btn huge" onClick={backward} disabled={step === 0} aria-label={t('back')} data-testid="learn-back">
+            <button className="btn huge" onClick={goBack} disabled={flow.status === 'done' || (flow.step <= flow.from && flow.status === 'playing')} aria-label={t('back')} data-testid="learn-back">
               ← <kbd>←</kbd>
             </button>
-            <button className="btn primary huge grow" onClick={forward} data-testid="learn-next">
-              {atEnd ? (isLast ? t('finish') : t('nextLine')) : t('next')} <kbd>→</kbd>
-            </button>
+            {done ? (
+              <button className="btn primary huge grow" onClick={nextLine} data-testid="learn-next">
+                {isLast ? t('finish') : t('nextLine')} <kbd>→</kbd>
+              </button>
+            ) : (
+              <button className="btn huge grow" onClick={showMove} disabled={!waiting} data-testid="learn-show">
+                {t('learnShow')}
+              </button>
+            )}
           </div>
-          {atEnd && isLast && (
+          {!done && (
+            <button className="link-button" onClick={nextLine} data-testid="learn-skip">
+              {t('learnSkip')}
+            </button>
+          )}
+          {done && isLast && (
             <button className="btn ghost" onClick={() => go({ name: 'drill', ids: [id] })} data-testid="start-drill">
               {t('startDrill')}
             </button>

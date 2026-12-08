@@ -24,7 +24,7 @@ export function Screen({ route }: { route: Route }) {
     case 'group':
       return <GroupPage key={route.path.join('|')} path={route.path} />;
     case 'opening':
-      return <OpeningPage id={route.id} />;
+      return <OpeningPage key={`${route.id}|${route.switchColor ?? ''}`} id={route.id} switchColor={route.switchColor} />;
     case 'add':
       return <AddPage prefill={route.prefill} />;
     case 'learn':

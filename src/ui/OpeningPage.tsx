@@ -10,13 +10,14 @@ import { ExternalLink, Page, ProgressBar, YouAreIn } from './components';
 import { useAsync } from './hooks';
 import { authorUrl } from '../core/lichess';
 import { GapsSection } from './Gaps';
+import { BoardBar, useFlip } from './color';
 import { CoverageSection } from './extendUi';
 
 /** One opening with its three phases: Learn, Drill, Play (later). */
-export function OpeningPage({ id }: { id: number }) {
+export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boolean }) {
   const { repos, catalog, t, go, bump, version, settings } = useApp();
   const [confirming, setConfirming] = useState(false);
-  const [switching, setSwitching] = useState(false);
+  const [switching, setSwitching] = useState(switchColor ?? false);
   const [duplicate, setDuplicate] = useState(false);
   const { data } = useAsync(async () => {
     const row = await repos.openings.get(id);
@@ -27,6 +28,7 @@ export function OpeningPage({ id }: { id: number }) {
     return { row, tree, stats, newToday };
   }, [id, version]);
 
+  const flip = useFlip(data?.row.color ?? 'white');
   if (!data) return <main className="page" />;
   const { row, tree, stats } = data;
   if (!tree) return <Page title={t('notFound')}>{null}</Page>;
@@ -66,7 +68,8 @@ export function OpeningPage({ id }: { id: number }) {
     >
       <div className="two-col">
         <div className="col-board">
-          <Board fen={fens.at(-1)!} orientation={row.color} animate={false} lastMove={lastNode ? [tree.nodes[lastNode]!.uci.slice(0, 2), tree.nodes[lastNode]!.uci.slice(2, 4)] : undefined} />
+          <BoardBar color={row.color} onChangeSide={row.sourceKind === 'built' ? undefined : () => { setSwitching(true); setDuplicate(false); document.querySelector('[data-testid="colour-section"]')?.scrollIntoView?.({ block: 'center' }); }} flip={flip.button} />
+          <Board fen={fens.at(-1)!} orientation={flip.orientation} animate={false} lastMove={lastNode ? [tree.nodes[lastNode]!.uci.slice(0, 2), tree.nodes[lastNode]!.uci.slice(2, 4)] : undefined} />
           <YouAreIn opening={opening} />
         </div>
         <div className="col-side">

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { SIMPLE_WHITE_PGN } from '../tests/fixtures/pgn';
-import { SAN_SQUARES, continueAfterImport, mockNetwork, playMove } from './helpers';
+import { SAN_SQUARES, chooseSide, continueAfterImport, mockNetwork, playExpected, playLearnLine, playMove } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await mockNetwork(page);
@@ -122,20 +122,27 @@ test('add a pasted PGN, learn it, then drill it with a right and a wrong answer'
   await page.getByTestId('nav-add').click();
   await page.getByTestId('add-input').fill(SIMPLE_WHITE_PGN);
   await expect(page.getByTestId('add-preview')).toBeVisible();
+  await expect(page.getByTestId('add-confirm')).toBeDisabled(); // nothing is chosen for the user
+  await expect(page.getByTestId('side-needed')).toBeVisible();
+  await chooseSide(page, 'white');
   await page.getByTestId('add-confirm').click();
 
-  // Learn: step through each line; comments are shown; cards appear at the end of a line
+  // Learn: the app plays the opponent, I play my own moves; comments are shown; cards appear at the end of a line
   await expect(page.getByTestId('learn-board')).toBeVisible();
-  await expect(page.getByTestId('you-are-in')).toContainText('Beyond');
   let sawComment = false;
+  const prompt = page.getByTestId('learn-prompt');
   for (let line = 0; line < 2; line++) {
-    for (let i = 0; i < 20 && !(await page.getByTestId('line-done').isVisible()); i++) {
-      await page.keyboard.press('ArrowRight');
-      if ((await page.getByTestId('comment').textContent())?.includes('Develops and eyes f7.')) sawComment = true;
+    for (let g = 0; g < 300; g++) {
+      const phase = await prompt.getAttribute('data-phase');
+      if (phase === 'done') break;
+      if (phase === 'waiting') {
+        if ((await page.getByTestId('comment').textContent())?.includes('Develops and eyes f7.')) sawComment = true;
+        await playExpected(page);
+      } else await page.waitForTimeout(30);
     }
     await expect(page.getByTestId('line-done')).toBeVisible();
     await expect(page.getByTestId('you-are-in')).toContainText('Italian Game');
-    if (line === 0) await page.keyboard.press('ArrowRight'); // next line
+    if (line === 0) await page.getByTestId('learn-next').click(); // next line
   }
   expect(sawComment).toBe(true);
   await expect(page.getByTestId('start-drill')).toBeVisible();
@@ -174,7 +181,9 @@ test('importing a Lichess chapter link offers to follow its author', async ({ pa
   await page.getByTestId('add-input').fill('https://lichess.org/study/AAAAAAAA/BBBBBBBB');
   await expect(page.getByTestId('add-preview')).toContainText('Advance');
   await expect(page.getByTestId('add-preview')).toContainText('testauthor');
-  await expect(page.getByRole('button', { name: 'Black', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('side-black')).toContainText('Suggestion'); // a suggestion, not a choice
+  await expect(page.getByTestId('side-question')).toHaveAttribute('data-chosen', '');
+  await chooseSide(page, 'black');
   await page.getByTestId('add-confirm').click();
   await expect(page.getByTestId('follow-ask')).toContainText('testauthor');
   await page.getByTestId('follow-yes').click();
@@ -204,10 +213,11 @@ test('problem children list and review in Learn', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('nav-add').click();
   await page.getByTestId('add-input').fill(SIMPLE_WHITE_PGN);
+  await chooseSide(page, 'white');
   await page.getByTestId('add-confirm').click();
   await continueAfterImport(page);
   await expect(page.getByTestId('learn-board')).toBeVisible();
-  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
+  await playLearnLine(page, 'white');
   await expect(page.getByTestId('line-done')).toBeVisible();
   await page.getByTestId('nav-home').click();
   await page.evaluate(async () => {

@@ -10,6 +10,7 @@ import type { PuzzleCardRow } from '../data/repositories';
 import { useApp } from './app';
 import { Board } from './Board';
 import { ExternalLink, Page } from './components';
+import { BoardBar, useFlip } from './color';
 import { useAsync } from './hooks';
 import type { Route } from './routes';
 import { setSoundEnabled, sounds } from './sound';
@@ -39,6 +40,7 @@ function PuzzlePlayer({
 }) {
   const { t, settings } = useApp();
   const run = useMemo(() => new PuzzleRun(puzzle), [puzzle]);
+  const flip = useFlip(run.color);
   const [fen, setFen] = useState(puzzle.fen);
   const [lastMove, setLastMove] = useState<[string, string] | undefined>();
   const [phase, setPhase] = useState<'opponent' | 'user' | 'done'>('opponent');
@@ -113,7 +115,8 @@ function PuzzlePlayer({
     <div className="two-col drill" data-testid="puzzle" data-puzzle-id={puzzle.id}>
       <div className="col-board">
         <div className={`board-frame ${phase === 'done' ? (outcome === 'clean' ? 'ok' : 'bad') : (note?.kind ?? '')}`}>
-          <Board fen={fen} orientation={run.color} lastMove={lastMove} arrow={arrow} interactive={interactive} nonce={nonce} testId="puzzle-board" />
+          <BoardBar color={run.color} flip={flip.button} />
+          <Board fen={fen} orientation={flip.orientation} lastMove={lastMove} arrow={arrow} interactive={interactive} nonce={nonce} testId="puzzle-board" />
         </div>
       </div>
       <div className="col-side">

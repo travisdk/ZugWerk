@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { continueAfterImport, mockEngine, mockExplorerTable, mockNetwork, playMove } from './helpers';
+import { chooseSide, continueAfterImport, mockEngine, playExpected, playLearnLine, mockExplorerTable, mockNetwork, playMove } from './helpers';
 import { explorerAnswers, stat } from '../tests/mockExplorer';
 import type { ExplorerTable } from '../tests/mockExplorer';
 
@@ -31,7 +31,7 @@ async function importEnglund(page: Page) {
   await page.getByTestId('nav-add').click();
   await page.getByTestId('add-input').fill('1. d4 e5');
   await expect(page.getByTestId('add-preview')).toBeVisible();
-  await page.locator('.segmented button', { hasText: 'Black' }).first().click();
+  await chooseSide(page, 'black');
   await page.getByTestId('add-confirm').click();
 }
 
@@ -45,7 +45,7 @@ async function signIn(page: Page) {
 /** Step to the end of the first line in Learn. */
 async function toLineEnd(page: Page) {
   await expect(page.getByTestId('learn-board')).toBeVisible();
-  for (let i = 0; i < 6 && !(await page.getByTestId('line-done').isVisible()); i++) await page.keyboard.press('ArrowRight');
+  await playLearnLine(page, 'black');
   await expect(page.getByTestId('line-done')).toBeVisible();
 }
 
@@ -97,9 +97,9 @@ test('Englund: the line stops where White plays on; the app offers to build on, 
   // add and learn: into the SAME opening, and Learn shows the new line
   await page.getByTestId('extend-add').click();
   await expect(page.getByTestId('learn-board')).toBeVisible();
-  for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('button', { name: 'dxe5' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Nc6' })).toBeVisible();
+  await expect(page.getByTestId('learn-move').filter({ hasText: 'dxe5' })).toBeVisible(); // the app plays White's move
+  await playExpected(page, 'black'); // and I play the new answer
+  await expect(page.getByTestId('learn-move').filter({ hasText: 'Nc6' })).toBeVisible();
   const trees = await page.evaluate(async () => {
     const z = (window as unknown as { __zugwerk: { repos: { openings: { list(): Promise<{ id: number; color: string }[]>; getTree(id: number, c: string): Promise<{ nodes: { san: string }[] }> } } } }).__zugwerk;
     const rows = await z.repos.openings.list();
@@ -116,7 +116,7 @@ test('a line that ends on the user\'s move gets the user\'s best move suggested,
   await page.getByTestId('nav-add').click();
   await page.getByTestId('add-input').fill('1. e4');
   await expect(page.getByTestId('add-preview')).toBeVisible();
-  await page.locator('.segmented button', { hasText: 'Black' }).first().click();
+  await chooseSide(page, 'black');
   await page.getByTestId('add-confirm').click();
   await expect(page.getByTestId('extend-box')).toBeVisible({ timeout: 15_000 }); // the receipt
   await expect(page.getByTestId('extend-box')).toHaveAttribute('data-turn', 'user');
@@ -217,7 +217,7 @@ test('without a net there is no offer and no error', async ({ page }) => {
   await page.getByTestId('nav-add').click();
   await page.getByTestId('add-input').fill('1. d4 e5');
   await expect(page.getByTestId('add-preview')).toBeVisible();
-  await page.locator('.segmented button', { hasText: 'Black' }).first().click();
+  await chooseSide(page, 'black');
   await page.getByTestId('add-confirm').click();
   await continueAfterImport(page); // straight to Learn
   await toLineEnd(page);

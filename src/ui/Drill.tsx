@@ -6,6 +6,7 @@ import { useApp } from './app';
 import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
 import { isLowCoverage } from './extendUi';
+import { BoardBar, useFlip } from './color';
 import { useAsync, useKeys } from './hooks';
 import { DueTactics } from './Tactics';
 import { tacticsQuota } from '../core/puzzle';
@@ -85,6 +86,7 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'bad' | 'info'; text: string } | undefined>();
   const [comment, setComment] = useState('');
   const [orientation, setOrientation] = useState<'white' | 'black'>(openings.get(session.plan.items[0]!.openingId)!.color);
+  const flip = useFlip(orientation);
   const [openingName, setOpeningName] = useState('');
   const [summary, setSummary] = useState<SessionSummary | undefined>();
   /** The move the user got wrong in the current question, for "Why is my move bad?". */
@@ -240,8 +242,9 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
     >
       <div className="two-col drill">
         <div className="col-board">
+          <BoardBar color={orientation} flip={flip.button} />
           <div className={`board-frame ${feedback?.kind ?? ''}`}>
-            <Board fen={fen} orientation={orientation} lastMove={lastMove} arrow={arrow} interactive={interactive} nonce={nonce} testId="drill-board" />
+            <Board fen={fen} orientation={flip.orientation} lastMove={lastMove} arrow={arrow} interactive={interactive} nonce={nonce} testId="drill-board" />
           </div>
           <YouAreIn fens={path} />
           <ProgressBar value={progress.total ? progress.done / progress.total : 0} label={t('progress')} />

@@ -5,7 +5,7 @@ import type { Locator, Page } from '@playwright/test';
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { makeSquare, makeUci, parseUci } from 'chessops/util';
-import { mockNetwork, playMove } from './helpers';
+import { mockNetwork, playExpected, playMove } from './helpers';
 import type { PuzzleFile } from '../src/core/puzzleData';
 
 test.beforeEach(async ({ page }) => {
@@ -122,9 +122,7 @@ test('"About this position" from Wikibooks on the opening page and in Learn mode
   await openCaroAdvance(page);
   await page.getByTestId('learn-this').first().click();
   await expect(page.getByTestId('learn-board')).toBeVisible();
-  await expect(page.getByTestId('about-position')).toHaveCount(0); // nothing known for the start position
-  await page.keyboard.press('ArrowRight'); // 1. e4
-  await page.keyboard.press('ArrowRight'); // 1... c6
+  await playExpected(page, 'black'); // the app plays 1. e4, I play 1... c6
   await expect(page.getByTestId('comment')).toContainText('The Caro-Kann.');
   const box = page.getByTestId('about-position');
   await expect(box).toBeVisible();

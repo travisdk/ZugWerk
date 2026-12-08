@@ -39,6 +39,15 @@ export function prepareCandidates(catalog: Catalog, chapters: ParsedChapter[]): 
   });
 }
 
+/** The position at the end of a chapter's main line, for the little boards of the side question. */
+export function chapterEndFen(c: ImportCandidate): string {
+  const tree = c.chapter.supported ? buildTree(c.chapter.game, 'white') : undefined;
+  if (!tree) return 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  let id = 0;
+  while (tree.nodes[id]!.children[0] !== undefined) id = tree.nodes[id]!.children[0]!;
+  return tree.nodes[id]!.fen;
+}
+
 /** An import can be saved once something is picked and every picked chapter has a side the user chose. */
 export function canImport(cands: readonly ImportCandidate[]): boolean {
   const picked = cands.filter((c) => c.include);

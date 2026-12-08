@@ -300,3 +300,19 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .extend-box p { margin: 0.35rem 0; }
 .extend-box .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 0.7rem; }
 .badge-extend { display: inline-block; margin: 0.25rem 0; padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.8rem; background: color-mix(in srgb, var(--accent, #3d7a58) 14%, transparent); color: var(--accent, #3d7a58); }
+
+/* Which side you play, and flipping the board */
+.board-bar { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; }
+.color-badge { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.8rem; border: 1px solid var(--line, #d8d4cb); border-radius: 999px; background: var(--surface); font-weight: 600; font-size: 0.95rem; color: inherit; }
+.color-badge.clickable { cursor: pointer; }
+.color-badge.clickable:hover { border-color: var(--accent, #3d7a58); }
+.btn.small { padding: 0.25rem 0.7rem; font-size: 0.85rem; }
+/* The side question on import */
+.side-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; margin: 0.6rem 0; }
+.side-option { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 0.8rem; border: 2px solid var(--line, #d8d4cb); border-radius: 14px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+.side-option.on { border-color: var(--accent, #3d7a58); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #3d7a58) 25%, transparent); }
+.side-option .board { width: 120px; }
+.side-option.compact .board { width: 72px; }
+.side-option strong { font-size: 1.1rem; }
+.side-tag { position: absolute; top: 0.4rem; right: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 999px; font-size: 0.75rem; background: color-mix(in srgb, var(--accent, #3d7a58) 16%, transparent); color: var(--accent, #3d7a58); }
+.side-why { margin: 0.3rem 0 0.8rem; }

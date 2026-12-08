@@ -1,7 +1,8 @@
+import { expect } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { CARO_STUDY_PGN } from '../tests/fixtures/pgn';
 
-export const TEST_CONFIG = { startDelayMs: 100, indexerDelayMs: 0, rateLimitWaitMs: 300, explorerDelayMs: 0, fakeLogin: true };
+export const TEST_CONFIG = { startDelayMs: 100, indexerDelayMs: 0, rateLimitWaitMs: 300, explorerDelayMs: 0, learnAutoMs: 20, learnRoundMs: 60, fakeLogin: true };
 
 export interface Mocks {
   /** auth: always 401. ok: always data. login: 401 until a Bearer token is sent (like real Lichess). */
@@ -163,4 +164,30 @@ export async function continueAfterImport(page: Page) {
   const receipt = page.getByTestId('receipt-continue');
   await page.getByTestId('learn-board').or(receipt).first().waitFor({ timeout: 15_000 });
   if (await receipt.isVisible()) await receipt.click();
+}
+
+/** Choose the side in the import question ("Which side do you want to play?"); the first question when there are several chapters. */
+export async function chooseSide(page: Page, color: 'white' | 'black') {
+  await page.getByTestId(`side-${color}`).first().click();
+}
+
+/** In Learn: wait until it is the user's turn and play the move the app asks for (read from the page, so the test needs no move lists). */
+export async function playExpected(page: Page, orientation: 'white' | 'black' = 'white') {
+  const prompt = page.getByTestId('learn-prompt');
+  await expect(prompt).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 });
+  const e = (await prompt.getAttribute('data-expected'))!;
+  await playMove(page, 'learn-board', e.slice(0, 2), e.slice(2, 4), orientation);
+  await page.waitForFunction(([x]) => document.querySelector('[data-testid="learn-prompt"]')?.getAttribute('data-expected') !== x, [e]);
+}
+
+/** In Learn: play a line through, round after round, until it is done ("Line complete"). */
+export async function playLearnLine(page: Page, orientation: 'white' | 'black' = 'white') {
+  const prompt = page.getByTestId('learn-prompt');
+  for (let guard = 0; guard < 200; guard++) {
+    const phase = await prompt.getAttribute('data-phase');
+    if (phase === 'done') return;
+    if (phase === 'waiting') await playExpected(page, orientation);
+    else await page.waitForTimeout(30);
+  }
+  throw new Error('The line did not finish');
 }

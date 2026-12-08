@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { continueAfterImport, mockEngine, mockExplorerTable, mockNetwork, playMove, SAN_SQUARES } from './helpers';
+import { chooseSide, continueAfterImport, mockEngine, playExpected, playLearnLine, mockExplorerTable, mockNetwork, playMove, SAN_SQUARES } from './helpers';
 import { explorerAnswers, fenAfter, stat } from '../tests/mockExplorer';
 import type { ExplorerTable } from '../tests/mockExplorer';
 
@@ -17,9 +17,10 @@ async function startRuyDrill(page: Page) {
   await page.getByTestId('nav-add').click();
   await page.getByTestId('add-input').fill(RUY);
   await expect(page.getByTestId('add-preview')).toBeVisible();
+  await chooseSide(page, 'white');
   await page.getByTestId('add-confirm').click();
   await expect(page.getByTestId('learn-board')).toBeVisible();
-  for (let i = 0; i < 30 && !(await page.getByTestId('line-done').isVisible()); i++) await page.keyboard.press('ArrowRight');
+  await playLearnLine(page, 'white');
   await expect(page.getByTestId('line-done')).toBeVisible();
   await page.getByTestId('nav-home').click();
   await page.getByTestId('train-now').click();
@@ -194,7 +195,10 @@ test('"Build my repertoire": the guide from the first step to a saved opening, w
   await expect(page.getByTestId('learn-board')).toBeVisible();
   // step to the move I chose myself and see where it comes from
   const source = page.locator('[data-testid="move-source"][data-source="user"]');
-  for (let i = 0; i < 15 && !(await source.isVisible()); i++) await page.keyboard.press('ArrowRight');
+  for (let g = 0; g < 100 && !(await source.isVisible()); g++) {
+    if ((await page.getByTestId('learn-prompt').getAttribute('data-phase')) === 'waiting') await playExpected(page);
+    else await page.waitForTimeout(30);
+  }
   await expect(source).toHaveText('Your choice');
   await page.screenshot({ path: 'docs/screenshots/16-learn-move-source.png' });
 
@@ -211,6 +215,7 @@ test('"Find gaps": lists what is missing with how often it happens, and fills it
   await page.getByTestId('nav-add').click();
   await page.getByTestId('add-input').fill('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3');
   await expect(page.getByTestId('add-preview')).toBeVisible();
+  await chooseSide(page, 'white');
   await page.getByTestId('add-confirm').click();
   await continueAfterImport(page);
   await expect(page.getByTestId('learn-board')).toBeVisible();
