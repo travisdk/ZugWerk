@@ -11,7 +11,9 @@
     "lint": "eslint .",
     "test": "vitest run",
     "tauri": "tauri",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "data:wikibooks": "tsx scripts/build-wikibooks.ts",
+    "data:puzzles": "tsx scripts/build-puzzles.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -36,7 +38,9 @@
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
+    "node-html-parser": "^9.0.16",
     "sql.js": "^1.17.0",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",
     "vite": "^8.4.2",
