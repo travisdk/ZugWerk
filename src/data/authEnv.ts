@@ -28,14 +28,22 @@ const tauriLoopback: Loopback = {
 };
 
 /** Browser-only stand-in used by the Playwright tests: "the user approved" without a real browser. */
-function fakeLoopback(openedUrls: string[]): Loopback {
+function fakeLoopback(): { loopback: Loopback; open: (url: string) => Promise<void> } {
+  let opened!: (url: string) => void;
+  let urlPromise = new Promise<string>((r) => (opened = r));
   return {
-    prepare: async () => 54321,
-    wait: async () => {
-      const state = new URL(openedUrls.at(-1)!).searchParams.get('state') ?? '';
-      return { code: 'test-code', state };
+    open: async (url) => opened(url),
+    loopback: {
+      prepare: async () => {
+        urlPromise = new Promise<string>((r) => (opened = r));
+        return 54321;
+      },
+      wait: async () => {
+        const state = new URL(await urlPromise).searchParams.get('state') ?? '';
+        return { code: 'test-code', state };
+      },
+      cancel: async () => undefined,
     },
-    cancel: async () => undefined,
   };
 }
 
@@ -45,15 +53,13 @@ export function createAuth(repos: Repos, http: HttpClient, lang: () => string, t
     set: (k: string, v: unknown) => repos.settings.setRaw(k, v),
     delete: (k: string) => repos.settings.deleteRaw(k),
   };
-  const opened: string[] = [];
+  const fake = testFakeLogin ? fakeLoopback() : undefined;
   return new LichessAuth({
     http,
     meta,
     secrets: new FallbackSecretStore(isTauri() ? tauriKeychain : undefined, meta),
-    loopback: isTauri() ? tauriLoopback : testFakeLogin ? fakeLoopback(opened) : undefined,
-    openUrl: testFakeLogin
-      ? async (url) => void opened.push(url)
-      : openExternal,
+    loopback: isTauri() ? tauriLoopback : fake?.loopback,
+    openUrl: fake ? fake.open : openExternal,
     lang,
   });
 }

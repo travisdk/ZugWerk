@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { SIMPLE_WHITE_PGN } from '../tests/fixtures/pgn';
 import { SAN_SQUARES, mockNetwork, playMove } from './helpers';
 
@@ -36,6 +37,71 @@ test('explorer statistics appear when available', async ({ page }) => {
   await page.getByTestId('featured').getByText('Caro-Kann Defense', { exact: true }).click();
   await expect(page.getByTestId('explorer')).toContainText('e5');
   expect(mocks.requests.some((u) => u.includes('explorer.lichess.ovh/lichess?'))).toBe(true);
+});
+
+async function openCaroAdvance(page: Page) {
+  await page.goto('/');
+  await page.getByTestId('featured').getByText('Caro-Kann Defense', { exact: true }).click();
+  await page.getByTestId('variants').getByText('Advance Variation', { exact: true }).click();
+}
+
+test('explorer without login shows a friendly sign-in prompt; signing in there shows the statistics at once', async ({ page }) => {
+  const mocks = { explorer: 'login' as const, requests: [] as string[] };
+  await page.unrouteAll();
+  await mockNetwork(page, mocks);
+  await openCaroAdvance(page);
+  await expect(page.getByTestId('explorer-hint')).toContainText('Sign in with Lichess to see what is usually played here. It\'s free.');
+  await expect(page.getByTestId('explorer')).toHaveCount(0);
+  await page.getByTestId('explorer-login').click();
+  await expect(page.getByTestId('explorer')).toContainText('e5'); // no reload, no navigation
+  await expect(page.getByTestId('explorer-hint')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Caro-Kann Defense: Advance Variation' })).toBeVisible();
+});
+
+test('settings: sign in, see the name, sign out; the explorer follows', async ({ page }) => {
+  const mocks = { explorer: 'login' as const, requests: [] as string[] };
+  await page.unrouteAll();
+  await mockNetwork(page, mocks);
+  await page.goto('/');
+  await page.getByTestId('nav-settings').click();
+  await expect(page.getByTestId('lichess-section')).toContainText('Signing in is free');
+  await expect(page.getByTestId('keychain-note')).toBeVisible(); // a plain browser has no keychain
+  await page.getByTestId('login').click();
+  await expect(page.getByTestId('login-status')).toContainText('Signed in as TestUser');
+  await page.getByTestId('nav-home').click();
+  await page.getByTestId('featured').getByText('Caro-Kann Defense', { exact: true }).click();
+  await expect(page.getByTestId('explorer')).toContainText('e5');
+  await page.getByTestId('nav-settings').click();
+  await page.getByTestId('logout').click();
+  await expect(page.getByTestId('login')).toBeVisible();
+  expect(mocks.requests.some((u) => u.startsWith('DELETE') && u.includes('/api/token'))).toBe(true);
+  await page.getByTestId('nav-home').click();
+  await page.getByTestId('featured').getByText('Caro-Kann Defense', { exact: true }).click();
+  await expect(page.getByTestId('explorer-hint')).toBeVisible();
+});
+
+test('a login that survives a restart, and a revoked token falls back to the friendly prompt without errors', async ({ page }) => {
+  const mocks = { explorer: 'login' as const, requests: [] as string[] };
+  await page.unrouteAll();
+  await mockNetwork(page, mocks);
+  await page.goto('/');
+  await page.getByTestId('nav-settings').click();
+  await page.getByTestId('login').click();
+  await expect(page.getByTestId('login-status')).toContainText('TestUser');
+  await page.waitForTimeout(900); // the browser database is saved with a short debounce
+  // the stored login is picked up again after a restart
+  await page.reload();
+  await page.getByTestId('nav-settings').click();
+  await expect(page.getByTestId('login-status')).toContainText('TestUser');
+  // Lichess now rejects the token (revoked on lichess.org): next explorer call says 401
+  await page.unrouteAll();
+  await mockNetwork(page, { explorer: 'auth', requests: [] });
+  await page.getByTestId('nav-home').click();
+  await page.getByTestId('featured').getByText('Caro-Kann Defense', { exact: true }).click();
+  await expect(page.getByTestId('explorer-hint')).toBeVisible();
+  await page.getByTestId('nav-settings').click();
+  await expect(page.getByTestId('login')).toBeVisible();
+  await expect(page.getByTestId('login-problem')).toHaveCount(0);
 });
 
 test('background index offers study chapters on the variant page and Learn this works', async ({ page }) => {

@@ -1,10 +1,11 @@
 import type { Page, Route } from '@playwright/test';
 import { CARO_STUDY_PGN } from '../tests/fixtures/pgn';
 
-export const TEST_CONFIG = { startDelayMs: 100, indexerDelayMs: 0 };
+export const TEST_CONFIG = { startDelayMs: 100, indexerDelayMs: 0, fakeLogin: true };
 
 export interface Mocks {
-  explorer: 'auth' | 'ok' | 'down';
+  /** auth: always 401. ok: always data. login: 401 until a Bearer token is sent (like real Lichess). */
+  explorer: 'auth' | 'ok' | 'down' | 'login';
   requests: string[];
 }
 
@@ -25,12 +26,19 @@ export async function mockNetwork(page: Page, mocks: Mocks = { explorer: 'auth',
     (window as unknown as { __ZUGWERK_TEST__: unknown }).__ZUGWERK_TEST__ = cfg;
   }, TEST_CONFIG);
   const cors = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'last-modified' };
+  const preflight = { 'access-control-allow-headers': 'authorization,content-type,accept', 'access-control-allow-methods': 'GET,HEAD,POST,DELETE' };
   const fulfill = (route: Route, status: number, body = '', headers: Record<string, string> = {}) =>
     route.fulfill({ status, body, headers: { ...cors, ...headers } });
 
   await page.route('**/raw.githubusercontent.com/**', (r) => fulfill(r, 404));
   await page.route('**/explorer.lichess.ovh/**', (r) => {
+    if (r.request().method() === 'OPTIONS') return fulfill(r, 204, '', preflight);
     mocks.requests.push(r.request().url());
+    if (mocks.explorer === 'login') {
+      return r.request().headers().authorization === 'Bearer lio_TEST'
+        ? fulfill(r, 200, EXPLORER_JSON, { 'content-type': 'application/json' })
+        : fulfill(r, 401);
+    }
     if (mocks.explorer === 'ok') return fulfill(r, 200, EXPLORER_JSON, { 'content-type': 'application/json' });
     return fulfill(r, mocks.explorer === 'auth' ? 401 : 500);
   });
@@ -38,7 +46,16 @@ export async function mockNetwork(page: Page, mocks: Mocks = { explorer: 'auth',
     const req = r.request();
     const url = req.url();
     mocks.requests.push(`${req.method()} ${url}`);
-    if (req.method() === 'OPTIONS') return fulfill(r, 204, '', { 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,HEAD' });
+    if (req.method() === 'OPTIONS') return fulfill(r, 204, '', preflight);
+    if (url.endsWith('/api/token') && req.method() === 'POST') {
+      return fulfill(r, 200, JSON.stringify({ token_type: 'Bearer', access_token: 'lio_TEST', expires_in: 31536000 }), { 'content-type': 'application/json' });
+    }
+    if (url.endsWith('/api/token') && req.method() === 'DELETE') return fulfill(r, 204);
+    if (url.endsWith('/api/account')) {
+      return req.headers().authorization === 'Bearer lio_TEST'
+        ? fulfill(r, 200, '{"id":"testuser","username":"TestUser"}', { 'content-type': 'application/json' })
+        : fulfill(r, 401);
+    }
     if (url.includes('/api/study/by/')) return fulfill(r, 200, STUDY_LIST, { 'content-type': 'application/x-ndjson' });
     if (url.includes('/api/study/AAAAAAAA/BBBBBBBB.pgn')) return fulfill(r, 200, CARO_STUDY_PGN.split('\n\n[Event "Mini Caro-Kann: Exchange"]')[0]!);
     if (url.includes('/api/study/AAAAAAAA.pgn')) {
