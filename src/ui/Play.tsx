@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { pairMoves } from '../core/moveRows';
 import { recognizeAlong } from '../core/catalog';
 import { playBoardMove, START_FEN } from '../core/chessutil';
 import { validateFen } from '../core/analysisTree';
@@ -32,6 +33,7 @@ import { copyText } from './clipboard';
 import { BoardBar, useFlip } from './color';
 import { Page, YouAreIn } from './components';
 import { useAsync } from './hooks';
+import { MoveList, useBoardHeight } from './MoveList';
 import { OpeningCheckPanel } from './OpeningCheckPanel';
 import type { Route } from './routes';
 import { sounds } from './sound';
@@ -292,6 +294,8 @@ function SetupScreen({ route, prefs, onPrefs, onStart }: { route: PlayRoute; pre
 function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; onAgain: (s: Setup) => void }) {
   const { t, go, repos, engine, catalog, makeExplorer, authState, bump } = useApp();
   const me = setup.userColor;
+  const colRef = useRef<HTMLDivElement>(null);
+  const boardH = useBoardHeight(colRef);
   const [game, setGame] = useState<GameState>(() => {
     let g = newGame(setup.startFen);
     for (const u of setup.startUcis) g = playMove(g, u) ?? g;
@@ -479,7 +483,7 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
   return (
     <Page title={t('playGameTitle', { n: setup.level })} subtitle={setup.openingName ? t('playOpeningSub', { name: setup.openingName }) : undefined}>
       <div className="two-col play">
-        <div className="col-board">
+        <div className="col-board" ref={colRef}>
           <BoardBar color={me} flip={flip.button} />
           {setup.clock && left && <Clock ms={left[me === 'white' ? 'black' : 'white']} active={!over && turn !== me} who="opponent" />}
           <Board
@@ -548,15 +552,20 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
               )}
             </div>
           )}
-          <div className="move-list" data-testid="game-moves" aria-label={t('moves')}>
-            {game.moves.map((m, i) => (
-              <span key={i}>
-                {numbered(game.startFen, i) && <span className="move-no">{numbered(game.startFen, i)}</span>}
-                <span className="mv plain">{m.san}</span>{' '}
-              </span>
-            ))}
-            {game.moves.length === 0 && <span className="muted">{t('noMovesYet')}</span>}
-          </div>
+          <MoveList
+            testId="game-moves"
+            label={t('moves')}
+            height={boardH}
+            rows={pairMoves(
+              game.moves.map((m, i) => (
+                <span key={i} className={`mv plain ${i === game.moves.length - 1 ? 'on' : ''}`} data-current={i === game.moves.length - 1 ? 'true' : undefined}>
+                  {m.san}
+                </span>
+              )),
+              game.startFen,
+            )}
+            empty={<span className="muted">{t('noMovesYet')}</span>}
+          />
 
           {game.end && (
             <section className="result-panel" data-testid="result-panel" data-result={game.end.result} data-reason={game.end.reason} aria-labelledby="res-h">
@@ -587,15 +596,6 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
       </div>
     </Page>
   );
-}
-
-/** "12." before White's moves (and "12..." before a first move by Black); nothing before other moves. */
-function numbered(startFen: string, i: number): string {
-  const f = startFen.split(' ');
-  const offset = f[1] === 'b' ? 1 : 0;
-  const no = Number(f[5] ?? 1) + Math.floor((i + offset) / 2);
-  if ((i + offset) % 2 === 0) return `${no}.`;
-  return i === 0 ? `${no}...` : '';
 }
 
 function Clock({ ms, active, who }: { ms: number; active: boolean; who: 'me' | 'opponent' }) {

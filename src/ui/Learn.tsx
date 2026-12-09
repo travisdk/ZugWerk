@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { pairMoves } from '../core/moveRows';
+import { MoveList, useBoardHeight } from './MoveList';
 import { suggestColor } from '../core/catalog';
 import { playBoardMove, sanToSquares } from '../core/chessutil';
 import { meetsOpening } from '../core/colors';
@@ -60,6 +62,8 @@ function timing() {
 function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnData; focusNode?: number; onDone: () => void }) {
   const { repos, t, bump, settings, go, catalog } = useApp();
   const { row, tree } = data;
+  const colRef = useRef<HTMLDivElement>(null);
+  const boardH = useBoardHeight(colRef);
   const lines = useMemo(() => buildLines(tree), [tree]);
   const { autoMs, roundMs } = timing();
   const initialLine = useMemo(() => {
@@ -241,7 +245,7 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
       }
     >
       <div className="two-col learn">
-        <div className="col-board">
+        <div className="col-board" ref={colRef}>
           <BoardBar color={row.color} onChangeSide={row.sourceKind === 'built' ? undefined : () => go({ name: 'opening', id, switchColor: true })} flip={flip.button} />
           <div className={settings.showEvalBar ? 'board-with-eval' : undefined}>
             {settings.showEvalBar && <EvalBar fen={fen} orientation={flip.orientation} />}
@@ -285,16 +289,24 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
           </div>
           <AboutPosition fen={fen} />
 
-          <ol className="move-list" aria-label={t('moves')}>
-            {sanList.map(({ i, n }) => (
-              <li key={n.id}>
-                {n.ply % 2 === 1 && <span className="num">{Math.ceil(n.ply / 2)}.</span>}
-                <span className={`san ${i + 1 === flow.step ? 'current' : ''} ${n.isUserMove ? 'mine' : ''}`} data-testid="learn-move">
+          <MoveList
+            testId="learn-moves"
+            label={t('moves')}
+            height={boardH}
+            rows={pairMoves(
+              sanList.map(({ i, n }) => (
+                <span
+                  key={n.id}
+                  className={`san ${i + 1 === flow.step ? 'current' : ''} ${n.isUserMove ? 'mine' : ''}`}
+                  data-testid="learn-move"
+                  data-current={i + 1 === flow.step ? 'true' : undefined}
+                >
                   {n.san}
                 </span>
-              </li>
-            ))}
-          </ol>
+              )),
+              tree.startFen,
+            )}
+          />
 
           {done && (
             <div className="line-done" data-testid="line-done">

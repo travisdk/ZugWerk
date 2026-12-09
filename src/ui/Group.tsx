@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { pairMoves } from '../core/moveRows';
+import { START_FEN } from '../core/chessutil';
+import { MoveList, useBoardHeight } from './MoveList';
 import { getGroup, isUnder, pathOf, suggestColor } from '../core/catalog';
 import { PROBLEM_TEXT } from './loginText';
 import { barScale, isAuthRequired, outcomeShares, studySearchUrl, authorUrl } from '../core/lichess';
@@ -25,6 +28,8 @@ const CHILD_LIMIT = 24;
 export function GroupPage({ path }: { path: string[] }) {
   const { catalog, t, go, setIndexFocus } = useApp();
   const group = getGroup(catalog, path);
+  const colRef = useRef<HTMLDivElement>(null);
+  const boardH = useBoardHeight(colRef);
   const [showAll, setShowAll] = useState(false);
   // The indexer does this opening's studies first while the page is open.
   useEffect(() => {
@@ -57,12 +62,25 @@ export function GroupPage({ path }: { path: string[] }) {
       }
     >
       <div className="two-col">
-        <div className="col-board">
+        <div className="col-board" ref={colRef}>
           <div className="board-bar">{flip.button}</div>
           <Board fen={group.opening.fen} orientation={flip.orientation} animate={false} testId="group-board" />
           <PositionActions fen={group.opening.fen} />
           <YouAreIn opening={group.opening} />
-          <div className="muted moves-line">{group.opening.pgn}</div>
+          <MoveList
+            testId="group-moves"
+            label={t('moves')}
+            height={boardH}
+            rows={pairMoves(
+              // the line as written in the catalogue: "1. e4 e5 2. Nf3", numbers and results left out
+              group.opening.pgn.split(/\s+/).filter((w) => w && !/^\d+\.+$/.test(w) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(w)).map((san, i) => (
+                <span key={i} className="san">
+                  {san}
+                </span>
+              )),
+              START_FEN, // catalogue lines are written from the usual start position
+            )}
+          />
         </div>
         <div className="col-side">
           <ColorPicker value={color} onChange={setColor} suggested={group ? suggestColor(group.opening) : undefined} name={path[0]} />

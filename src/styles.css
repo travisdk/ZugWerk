@@ -133,7 +133,6 @@ button.card:hover { transform: translateY(-2px); }
 @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
 .col-board { display: grid; gap: 0.9rem; }
 .col-side { display: grid; gap: 1.2rem; align-content: start; }
-.moves-line { font-size: 0.9rem; }
 .you-are-in { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; background: var(--accent-soft); border-radius: 12px; padding: 0.6rem 0.9rem; }
 .you-are-in .label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent-strong); font-weight: 700; }
 .you-are-in .name { font-weight: 600; }
@@ -207,9 +206,6 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .comment-head { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 0.6rem; }
 .move-label { font-size: 1.4rem; font-weight: 800; }
 .comment-text { font-size: 1.15rem; line-height: 1.6; white-space: pre-wrap; }
-.move-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 0.2rem; align-items: baseline; }
-.move-list li { display: inline-flex; align-items: baseline; gap: 0.2rem; }
-.move-list .num { color: var(--muted); font-size: 0.85rem; margin-left: 0.4rem; }
 .san { border: 0; background: none; padding: 0.15rem 0.45rem; border-radius: 8px; font-weight: 600; }
 .san:hover:not(:disabled) { background: var(--surface-2); }
 .san:disabled { color: var(--muted); opacity: 0.5; cursor: default; }
@@ -339,7 +335,6 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .line-eval { font-weight: 600; color: var(--muted); }
 .line-moves { font-variant-numeric: tabular-nums; }
 .advanced { margin-top: 0.5rem; color: var(--muted); }
-.move-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.7rem 0.9rem; line-height: 2; min-height: 3rem; }
 .move-no { color: var(--muted); margin-right: 0.15rem; font-size: 0.9rem; }
 .mv { border: 0; background: none; padding: 0.1rem 0.35rem; border-radius: 6px; font-weight: 600; }
 .mv:hover { background: var(--surface-2, #eee); }
@@ -375,3 +370,17 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .game-clock.low { color: #b42318; }
 .my-games { margin-top: 2rem; }
 .level-range { max-width: none; }
+
+/* The move list (src/ui/MoveList.tsx): rows of number, White, Black; column groups when there is height and width */
+.movelist { position: relative; box-sizing: border-box; width: 100%; min-width: 0; overflow-x: hidden; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.5rem; }
+.movelist.empty { color: var(--muted); padding: 0.7rem 0.9rem; }
+.ml-cols { display: flex; gap: 12px; align-items: flex-start; }
+.ml-col { flex: 0 0 240px; min-width: 0; display: flex; flex-direction: column; }
+.ml-row { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) minmax(0, 1fr); align-items: center; min-height: 2rem; min-width: 0; }
+.ml-no { text-align: right; padding-right: 0.5rem; color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.ml-cell { text-align: left; min-width: 0; padding-left: 0.3rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; line-height: 1.6; }
+.ml-cell .mv, .ml-cell .san { display: inline-block; }
+.ml-empty { color: var(--muted); }
+.movelist .move-no { color: var(--muted); font-size: 0.85rem; margin-right: 0.1rem; }
+.movelist .variation { color: var(--muted); font-size: 0.9rem; }
+.movelist .mv { padding: 0.05rem 0.3rem; }

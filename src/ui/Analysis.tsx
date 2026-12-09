@@ -8,6 +8,8 @@ import { describeEval, scoreNumber } from '../core/evalText';
 import { reviewGame } from '../core/gameReview';
 import type { MoveKind, ReviewEntry } from '../core/gameReview';
 import { mergeLine } from '../core/mergeLine';
+import { pairMoves } from '../core/moveRows';
+import { MoveList, useBoardHeight } from './MoveList';
 import { playUci } from '../core/engine';
 import type { Color } from '../core/types';
 import type { Key } from '../i18n';
@@ -66,6 +68,8 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
   const [target, setTarget] = useState<string>('');
   const [added, setAdded] = useState<{ id: number; name: string; count: number } | undefined>();
   const flip = useFlip(route.review ?? 'white');
+  const colRef = useRef<HTMLDivElement>(null);
+  const boardH = useBoardHeight(colRef);
 
   // a saved analysis is opened from the list
   useEffect(() => {
@@ -171,48 +175,70 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
   };
 
   // ---------------------------------------------------------------- list of moves
-  const moveButton = (id: number, forceNumber: boolean): ReactNode => {
+  // The main line gives one row per move; the other moves from the same position are shown in the same cell, in brackets.
+  const moveButton = (id: number): ReactNode => {
     const n = tree.nodes[id]!;
-    const parent = tree.nodes[n.parent!]!;
-    const white = turnOf(parent.fen) === 'white';
-    const no = parent.fen.split(' ')[5] ?? '1';
     const e = entryOf(id);
     return (
-      <span key={id}>
-        {(white || forceNumber) && <span className="move-no">{white ? `${no}.` : `${no}...`}</span>}
-        <button
-          className={`mv ${id === cur ? 'on' : ''} ${e && e.kind !== 'good' && mine(e) ? `kind-${e.kind}` : ''}`}
-          onClick={() => goTo(id)}
-          data-testid="an-move"
-          data-node={id}
-          data-kind={e?.kind ?? ''}
-        >
-          {n.san}
-          {e && mine(e) && MARK[e.kind] && <span className="mark">{MARK[e.kind]}</span>}
-        </button>{' '}
-      </span>
+      <button
+        key={id}
+        className={`mv ${id === cur ? 'on' : ''} ${e && e.kind !== 'good' && mine(e) ? `kind-${e.kind}` : ''}`}
+        onClick={() => goTo(id)}
+        data-testid="an-move"
+        data-node={id}
+        data-kind={e?.kind ?? ''}
+        data-current={id === cur ? 'true' : undefined}
+      >
+        {n.san}
+        {e && mine(e) && MARK[e.kind] && <span className="mark">{MARK[e.kind]}</span>}
+      </button>
     );
   };
-  const renderFrom = (parent: number, force: boolean): ReactNode[] => {
+  /** The move number before a move, when it is shown: always before White's moves, and before a variation's first move. */
+  const numberOf = (id: number, first: boolean): ReactNode => {
+    const parent = tree.nodes[tree.nodes[id]!.parent!]!;
+    const white = turnOf(parent.fen) === 'white';
+    if (!white && !first) return null;
+    const no = parent.fen.split(' ')[5] ?? '1';
+    return <span className="move-no">{white ? `${no}.` : `${no}...`}</span>;
+  };
+  /** The other moves from the same position as `id` (not `id` itself). */
+  const alternatives = (id: number): number[] => {
+    const p = tree.nodes[id]!.parent;
+    return p === null ? [] : tree.nodes[p]!.children.filter((c) => c !== id);
+  };
+  /** A variation written out from its first move on, with the variations of its own moves. The first move is shown by its caller. */
+  const lineInline = (start: number): ReactNode[] => {
     const out: ReactNode[] = [];
-    let p = parent;
-    let f = force;
-    while (tree.nodes[p]!.children.length) {
-      const [main, ...vars] = tree.nodes[p]!.children;
-      out.push(moveButton(main!, f));
-      for (const v of vars) {
-        out.push(
-          <span className="variation" key={`v${v}`}>
-            ({moveButton(v, true)}
-            {renderFrom(v, false)})
-          </span>,
-        );
-      }
-      f = vars.length > 0;
-      p = main!;
+    let c: number | undefined = start;
+    for (let first = true; c !== undefined; first = false) {
+      out.push(<span key={`n${c}`}>{numberOf(c, first)}</span>, <span key={`m${c}`}>{moveButton(c)}</span>, ' ');
+      if (!first) out.push(...alternativesInline(c));
+      c = tree.nodes[c]!.children[0];
     }
     return out;
   };
+  const alternativesInline = (id: number): ReactNode[] =>
+    alternatives(id).map((a) => (
+      <span className="variation" key={`v${a}`}>
+        ({lineInline(a)}){' '}
+      </span>
+    ));
+  /** The cell of one main-line move: the move and the variations from the same position. */
+  // the row already carries the move number, so the cell only shows the move
+  const cellOf = (id: number): ReactNode => (
+    <span key={id}>
+      {moveButton(id)}
+      {alternatives(id).length > 0 && ' '}
+      {alternativesInline(id)}
+    </span>
+  );
+  const mainLine: number[] = [];
+  for (let c = tree.nodes[0]!.children[0]; c !== undefined; c = tree.nodes[c]!.children[0]) mainLine.push(c);
+  const moveRows = pairMoves(
+    mainLine.map((id) => cellOf(id)),
+    tree.startFen,
+  );
 
   // ---------------------------------------------------------------- actions
   const flash = (m: string) => {
@@ -276,7 +302,7 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
   return (
     <Page title={t('analysisTitle')} subtitle={t('analysisSub')}>
       <div className="two-col analysis">
-        <div className="col-board">
+        <div className="col-board" ref={colRef}>
           {route.review ? <BoardBar color={route.review} flip={flip.button} /> : <div className="board-bar">{flip.button}</div>}
           <div className="board-with-eval">
             {engineOn ? <EvalBarView share={share} orientation={flip.orientation} label={desc ? evalSentence(desc, t) : undefined} /> : <div className="eval-bar pending" aria-hidden />}
@@ -379,9 +405,7 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
 
           <section aria-labelledby="mv-h">
             <h2 id="mv-h">{t('moves')}</h2>
-            <div className="move-list" data-testid="move-list">
-              {tree.nodes[0]!.children.length === 0 ? <span className="muted">{t('noMovesYet')}</span> : renderFrom(0, true)}
-            </div>
+            <MoveList testId="move-list" label={t('moves')} height={boardH} rows={moveRows} empty={<span className="muted">{t('noMovesYet')}</span>} />
             <div className="row-actions">
               <button className="btn ghost small" onClick={() => goTo(parentId)} disabled={cur === 0} data-testid="an-back" aria-label={t('back')}>
                 ← <kbd>←</kbd>

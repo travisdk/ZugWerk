@@ -91,8 +91,9 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
 
   const t = useMemo(() => makeT(settings.language), [settings.language]);
   useEffect(() => {
-    if (testConfig()) (window as unknown as { __zugwerk?: unknown }).__zugwerk = { repos, bump };
-  }, [repos, bump]);
+    // test-only: open a screen directly (e.g. a long game) without playing it out by hand
+    if (testConfig()) (window as unknown as { __zugwerk?: unknown }).__zugwerk = { repos, bump, go };
+  }, [repos, bump, go]);
   setSoundEnabled(settings.sound);
 
   useEffect(() => {
