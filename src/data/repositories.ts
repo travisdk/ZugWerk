@@ -667,6 +667,14 @@ export class CardRepo {
   }
 
   /** Reset a card so it is practised again soon (used after the user re-learns a problem move). */
+  /** Make these cards come up in Drill now (created if they do not exist): the user went wrong in a game. */
+  async makeDueNow(openingId: number, nodeIdxs: number[], now: number): Promise<void> {
+    await this.ensureCards(openingId, nodeIdxs, now);
+    for (const idx of nodeIdxs) {
+      await this.db.execute(`UPDATE review_card SET due = MIN(due, ?) WHERE user_opening_id = ? AND node_idx = ?`, [now, openingId, idx]);
+    }
+  }
+
   async resetFails(openingId: number, nodeIdx: number): Promise<void> {
     await this.db.execute(`UPDATE review_card SET fails = 0 WHERE user_opening_id = ? AND node_idx = ?`, [openingId, nodeIdx]);
   }
@@ -826,6 +834,80 @@ export class ExtendRepo {
   }
 }
 
+// ---------------------------------------------------------------- analyses and games
+
+export interface SavedAnalysis {
+  id: number;
+  name: string;
+  pgn: string;
+  updatedAt: number;
+}
+
+export class AnalysisRepo {
+  constructor(private db: SqlDriver) {}
+  async list(): Promise<SavedAnalysis[]> {
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM saved_analysis ORDER BY updated_at DESC, id DESC`);
+    return rows.map((r) => ({ id: r.id as number, name: r.name as string, pgn: r.pgn as string, updatedAt: r.updated_at as number }));
+  }
+  async get(id: number): Promise<SavedAnalysis | undefined> {
+    return (await this.list()).find((a) => a.id === id);
+  }
+  /** Save under a name; with an id the analysis is updated, otherwise a new one is made. Returns the id. */
+  async save(name: string, pgn: string, now: number, id?: number): Promise<number> {
+    if (id !== undefined && (await this.get(id))) {
+      await this.db.execute(`UPDATE saved_analysis SET name = ?, pgn = ?, updated_at = ? WHERE id = ?`, [name, pgn, now, id]);
+      return id;
+    }
+    const res = await this.db.execute(`INSERT INTO saved_analysis (name, pgn, updated_at) VALUES (?, ?, ?)`, [name, pgn, now]);
+    return res.lastInsertId!;
+  }
+  async remove(id: number): Promise<void> {
+    await this.db.execute(`DELETE FROM saved_analysis WHERE id = ?`, [id]);
+  }
+}
+
+export interface PlayedGameInput {
+  playedAt: number;
+  level: number;
+  color: Color;
+  result: '1-0' | '0-1' | '1/2-1/2';
+  reason: string;
+  opening: string;
+  hints: number;
+  pgn: string;
+}
+export interface PlayedGameRow extends PlayedGameInput {
+  id: number;
+}
+
+export class GameRepo {
+  constructor(private db: SqlDriver) {}
+  async add(g: PlayedGameInput): Promise<number> {
+    const res = await this.db.execute(
+      `INSERT INTO played_game (played_at, level, color, result, reason, opening, hints, pgn) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [g.playedAt, g.level, g.color, g.result, g.reason, g.opening, g.hints, g.pgn],
+    );
+    return res.lastInsertId!;
+  }
+  async list(): Promise<PlayedGameRow[]> {
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM played_game ORDER BY played_at DESC, id DESC`);
+    return rows.map((r) => ({
+      id: r.id as number,
+      playedAt: r.played_at as number,
+      level: r.level as number,
+      color: r.color as Color,
+      result: r.result as PlayedGameInput['result'],
+      reason: r.reason as string,
+      opening: r.opening as string,
+      hints: r.hints as number,
+      pgn: r.pgn as string,
+    }));
+  }
+  async remove(id: number): Promise<void> {
+    await this.db.execute(`DELETE FROM played_game WHERE id = ?`, [id]);
+  }
+}
+
 export class Repos {
   readonly settings: SettingsRepo;
   readonly studies: StudyRepo;
@@ -835,6 +917,8 @@ export class Repos {
   readonly puzzles: PuzzleRepo;
   readonly explorerCache: ExplorerCacheRepo;
   readonly extend: ExtendRepo;
+  readonly analyses: AnalysisRepo;
+  readonly games: GameRepo;
   constructor(readonly db: SqlDriver) {
     this.settings = new SettingsRepo(db);
     this.studies = new StudyRepo(db);
@@ -844,5 +928,7 @@ export class Repos {
     this.puzzles = new PuzzleRepo(db);
     this.explorerCache = new ExplorerCacheRepo(db);
     this.extend = new ExtendRepo(db);
+    this.analyses = new AnalysisRepo(db);
+    this.games = new GameRepo(db);
   }
 }

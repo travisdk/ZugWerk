@@ -170,6 +170,26 @@ export const MIGRATIONS: string[][] = [
       computed_at INTEGER NOT NULL
     )`,
   ],
+  // 6: saved analyses ("My analyses") and games played against the computer ("My games")
+  [
+    `CREATE TABLE IF NOT EXISTS saved_analysis (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      pgn TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS played_game (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      played_at INTEGER NOT NULL,
+      level INTEGER NOT NULL,
+      color TEXT NOT NULL,             -- the side the user played
+      result TEXT NOT NULL,            -- 1-0, 0-1, 1/2-1/2
+      reason TEXT NOT NULL,
+      opening TEXT NOT NULL DEFAULT '',
+      hints INTEGER NOT NULL DEFAULT 0,
+      pgn TEXT NOT NULL
+    )`,
+  ],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {

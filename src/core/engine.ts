@@ -40,6 +40,20 @@ export interface AnalyseOptions {
   multipv?: number;
   /** Only consider these moves (UCI): used to evaluate one candidate in a position. */
   searchMoves?: string[];
+  /** Or: stop after this many positions have been searched (a steady way to weaken the engine). */
+  nodes?: number;
+  /** Playing strength; absent means full strength. */
+  strength?: Strength;
+  /** Background work (live analysis): a job without this flag stops it and goes first. */
+  background?: boolean;
+  /** Called with the lines found so far every time the engine reports deeper ones. */
+  onInfo?: (lines: EngineLine[]) => void;
+}
+
+/** How the engine is held back. `limitElo` uses its own limiter (about 1320 and up), `skill` is 0..20. */
+export interface Strength {
+  limitElo?: number;
+  skill?: number;
 }
 
 export interface Engine {
@@ -139,6 +153,8 @@ interface Pending {
   opts: AnalyseOptions;
   resolve: (a: Analysis) => void;
   reject: (e: Error) => void;
+  /** A more important job arrived while this background one was starting. */
+  preempted?: boolean;
 }
 
 export class UciEngine implements Engine {
@@ -149,6 +165,8 @@ export class UciEngine implements Engine {
   private queue: Pending[] = [];
   private busy = false;
   private multipv = 1;
+  private strengthKey = '';
+  private current?: Pending;
   private disposed = false;
 
   constructor(private readonly transport: UciTransport) {
@@ -204,7 +222,17 @@ export class UciEngine implements Engine {
   analyse(fen: string, opts: AnalyseOptions = {}): Promise<Analysis> {
     if (this.disposed) return Promise.reject(new EngineError('The chess engine was closed'));
     return new Promise<Analysis>((resolve, reject) => {
-      this.queue.push({ fen, opts, resolve, reject });
+      const job = { fen, opts, resolve, reject };
+      // a job that is not background work goes before waiting background jobs, and stops a background search that runs
+      if (opts.background) this.queue.push(job);
+      else {
+        const at = this.queue.findIndex((j) => j.opts.background);
+        this.queue.splice(at < 0 ? this.queue.length : at, 0, job);
+        if (this.current?.opts.background) {
+          this.current.preempted = true;
+          this.stop();
+        }
+      }
       void this.pump();
     });
   }
@@ -240,8 +268,30 @@ export class UciEngine implements Engine {
     }
   }
 
-  private async run({ fen, opts }: Pending): Promise<Analysis> {
+  /** Send the options that differ from what the engine has now (so a full-strength search after a weak one resets it). */
+  private applyStrength(s: Strength | undefined) {
+    const key = s?.limitElo !== undefined ? `elo${s.limitElo}` : s?.skill !== undefined ? `skill${s.skill}` : 'full';
+    if (key === this.strengthKey) return;
+    this.strengthKey = key;
+    const limit = s?.limitElo !== undefined;
+    this.transport.send(`setoption name UCI_LimitStrength value ${limit}`);
+    if (limit) this.transport.send(`setoption name UCI_Elo value ${Math.round(s!.limitElo!)}`);
+    this.transport.send(`setoption name Skill Level value ${s?.skill ?? 20}`);
+  }
+
+  private async run(job: Pending): Promise<Analysis> {
+    const { fen, opts } = job;
+    this.current = job;
+    try {
+      return await this.search(fen, opts);
+    } finally {
+      this.current = undefined;
+    }
+  }
+
+  private async search(fen: string, opts: AnalyseOptions): Promise<Analysis> {
     await this.start();
+    this.applyStrength(opts.strength);
     const want = Math.max(1, opts.multipv ?? 1);
     if (want !== this.multipv) {
       this.transport.send(`setoption name MultiPV value ${want}`);
@@ -250,7 +300,10 @@ export class UciEngine implements Engine {
     const best = new Map<number, InfoLine>();
     const collect = (l: string) => {
       const info = parseInfo(l);
-      if (info && info.depth >= (best.get(info.rank)?.depth ?? 0)) best.set(info.rank, info);
+      if (info && info.depth >= (best.get(info.rank)?.depth ?? 0)) {
+        best.set(info.rank, info);
+        if (opts.onInfo) opts.onInfo(toLines(best));
+      }
     };
     this.waiters.push(collect);
     const done = this.waitFor<string | null>((l) => parseBestMove(l), ENGINE_SEARCH_TIMEOUT_MS, 'search');
@@ -258,9 +311,11 @@ export class UciEngine implements Engine {
     const parts = ['go'];
     if (opts.depth !== undefined) parts.push('depth', String(opts.depth));
     if (opts.movetimeMs !== undefined) parts.push('movetime', String(opts.movetimeMs));
-    if (opts.depth === undefined && opts.movetimeMs === undefined) parts.push('depth', String(ENGINE_DEFAULT_DEPTH));
+    if (opts.nodes !== undefined) parts.push('nodes', String(opts.nodes));
+    if (opts.depth === undefined && opts.movetimeMs === undefined && opts.nodes === undefined) parts.push('depth', String(ENGINE_DEFAULT_DEPTH));
     if (opts.searchMoves?.length) parts.push('searchmoves', ...opts.searchMoves);
     this.transport.send(parts.join(' '));
+    if (this.current?.preempted) this.transport.send('stop');
     let bestMove: string | null;
     try {
       bestMove = await done;
@@ -270,15 +325,19 @@ export class UciEngine implements Engine {
     } finally {
       this.waiters = this.waiters.filter((w) => w !== collect);
     }
-    const lines = [...best.values()]
-      .sort((a, b) => a.rank - b.rank)
-      .map((i) => ({ move: i.pv[0]!, score: i.score, pv: i.pv, depth: i.depth, rank: i.rank }));
+    const lines = toLines(best);
     if (lines.length === 0 && bestMove) {
       // a search so short that no info line was printed
       lines.push({ move: bestMove, score: { cp: 0 }, pv: [bestMove], depth: 0, rank: 1 });
     }
     return { lines };
   }
+}
+
+function toLines(best: Map<number, InfoLine>): EngineLine[] {
+  return [...best.values()]
+    .sort((a, b) => a.rank - b.rank)
+    .map((i) => ({ move: i.pv[0]!, score: i.score, pv: i.pv, depth: i.depth, rank: i.rank }));
 }
 
 // ---------------------------------------------------------------- helpers on moves
