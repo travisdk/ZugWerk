@@ -152,7 +152,7 @@ export function treeFromPgn(text: string): AnalysisTree | undefined {
   const built = buildTree(game, 'white');
   if (!built) return undefined;
   const headers: Record<string, string> = {};
-  for (const [k, v] of game.headers) if (!['SetUp', 'FEN', 'Result'].includes(k) && v && v !== '?') headers[k] = v;
+  for (const [k, v] of game.headers) if (!['SetUp', 'FEN', 'Result'].includes(k) && v && !/^[?.]+$/.test(v)) headers[k] = v;
   const nodes = built.nodes.map((n) => ({ id: n.id, parent: n.parent, san: n.san, uci: n.uci, fen: n.fen, children: [...n.children] }));
   if (nodes.length === 1 && !game.headers.has('FEN')) return undefined; // no moves and no position: not a game
   return { startFen: built.startFen, nodes, headers };
