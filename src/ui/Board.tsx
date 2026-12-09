@@ -2,7 +2,7 @@ import { Chessground } from 'chessground';
 import type { Api } from 'chessground/api';
 import type { Key } from 'chessground/types';
 import type { DrawShape } from 'chessground/draw';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { destsOf, turnOf } from '../core/chessutil';
 import type { Shape } from '../core/types';
 
@@ -37,7 +37,9 @@ export function Board({ fen, orientation, lastMove, shapes, arrow, interactive, 
   const onMove = useRef(interactive?.onMove);
   onMove.current = interactive?.onMove;
 
-  useEffect(() => {
+  // Layout effect, declared before the one that applies the props: the board exists when the first props are applied
+  // (as an effect it would be created after them, and a board whose props never change would stay unconfigured).
+  useLayoutEffect(() => {
     if (!host.current) return;
     const api = Chessground(host.current, {
       fen,

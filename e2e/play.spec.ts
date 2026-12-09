@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { chooseSide, continueAfterImport, mockNetwork, playMove } from './helpers';
+import { chooseSide, continueAfterImport, dragMove, mockNetwork, playMove } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await mockNetwork(page);
@@ -230,4 +230,13 @@ test('the review marks my slips with ?! ? ??, shows what was better, and the ope
   await expect(page.getByTestId('color-badge')).toHaveText('You play White');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: 'docs/screenshots/36-review-and-opening-check.png', fullPage: true });
+});
+
+test('a piece can be dragged as White from the very first move (the board is ready when the game starts)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('nav-play').click();
+  await page.getByTestId('play-start').click();
+  await expect(status(page)).toHaveAttribute('data-phase', 'mine');
+  await dragMove(page, 'play-board', 'e2', 'e4');
+  await expect(page.getByTestId('game-moves')).toContainText('e4');
 });
