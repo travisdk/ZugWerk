@@ -190,6 +190,16 @@ export const MIGRATIONS: string[][] = [
       pgn TEXT NOT NULL
     )`,
   ],
+  // Roles of the user's moves: a position can have several of them. Each has a role (main or alternative) and can be
+  // trained or only accepted. Existing data: the first move of a position is main, all stay trained, nothing is asked.
+  [
+    `ALTER TABLE move_node ADD COLUMN main INTEGER NOT NULL DEFAULT 1`,
+    `ALTER TABLE move_node ADD COLUMN trained INTEGER NOT NULL DEFAULT 1`,
+    `ALTER TABLE move_node ADD COLUMN decided INTEGER NOT NULL DEFAULT 1`,
+    `UPDATE move_node SET main = 0 WHERE is_user_move = 1 AND EXISTS (
+       SELECT 1 FROM move_node m2 WHERE m2.user_opening_id = move_node.user_opening_id AND m2.is_user_move = 1
+         AND m2.fen_before = move_node.fen_before AND m2.idx < move_node.idx)`,
+  ],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {

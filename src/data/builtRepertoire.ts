@@ -56,6 +56,16 @@ export async function extendOpening(repos: Repos, openingId: number, tree: Openi
 }
 
 /** Make the user's move the repertoire move in a position ("Accept my move"). */
+/** Save the user's answer about a position: which move is main and which are trained (cards follow). */
+export async function applyRoles(repos: Repos, openingId: number, changes: { idx: number; main: boolean; trained: boolean }[], now: number): Promise<void> {
+  await repos.openings.setRoles(openingId, changes);
+  await repos.cards.ensureCards(openingId, changes.filter((c) => c.trained).map((c) => c.idx), now);
+  await repos.cards.dropCards(
+    openingId,
+    changes.filter((c) => !c.trained).map((c) => c.idx),
+  );
+}
+
 export async function acceptUserMove(
   repos: Repos,
   openingId: number,

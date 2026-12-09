@@ -69,6 +69,8 @@ export class SettingsRepo {
         /* keep default */
       }
     }
+    // 'symbols' replaced the older 'outline' and 'filled' choices
+    if (out.moveNotation !== 'letters') out.moveNotation = 'symbols';
     return out as unknown as Settings;
   }
   async set<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
@@ -96,6 +98,11 @@ export class SettingsRepo {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/** Role columns of a node: main, trained, decided (absent means the default). */
+function roleValues(n: MoveNodeData): SqlValue[] {
+  return [n.main === false ? 0 : 1, n.trained === false ? 0 : 1, n.decided === false ? 0 : 1];
+}
 
 async function insertRows(db: SqlDriver, table: string, cols: string[], rows: SqlValue[][], chunk = 40): Promise<void> {
   for (let i = 0; i < rows.length; i += chunk) {
@@ -403,9 +410,10 @@ export class OpeningRepo {
     await insertRows(
       this.db,
       'move_node',
-      ['user_opening_id', 'idx', 'parent_idx', 'ply', 'san', 'uci', 'fen_before', 'fen', 'comment', 'shapes', 'is_user_move', 'source'],
-      tree.nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0, n.source ?? null]),
+      ['user_opening_id', 'idx', 'parent_idx', 'ply', 'san', 'uci', 'fen_before', 'fen', 'comment', 'shapes', 'is_user_move', 'source', 'main', 'trained', 'decided'],
+      tree.nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0, n.source ?? null, ...roleValues(n)]),
     );
+    await this.markNewAlternatives(id, tree.nodes.filter((n) => n.isUserMove && n.decided === undefined).map((n) => n.id));
   }
 
   async list(): Promise<UserOpeningRow[]> {
@@ -443,6 +451,9 @@ export class OpeningRepo {
       isUserMove: r.is_user_move === 1,
       children: [],
       ...(r.source ? { source: r.source as MoveSource } : {}),
+      main: r.main === 1,
+      trained: r.trained === 1,
+      decided: r.decided === 1,
     }));
     for (const n of nodes) if (n.parent !== null) nodes[n.parent]?.children.push(n.id);
     return { color, startFen: op.startFen, nodes };
@@ -484,9 +495,51 @@ export class OpeningRepo {
     await insertRows(
       this.db,
       'move_node',
-      ['user_opening_id', 'idx', 'parent_idx', 'ply', 'san', 'uci', 'fen_before', 'fen', 'comment', 'shapes', 'is_user_move', 'source'],
-      nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0, n.source ?? null]),
+      ['user_opening_id', 'idx', 'parent_idx', 'ply', 'san', 'uci', 'fen_before', 'fen', 'comment', 'shapes', 'is_user_move', 'source', 'main', 'trained', 'decided'],
+      nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0, n.source ?? null, ...roleValues(n)]),
     );
+    await this.markNewAlternatives(id, nodes.filter((n) => n.isUserMove && n.decided === undefined).map((n) => n.id));
+  }
+
+  /**
+   * Nodes just added without a role: where the position already has one of the user's moves, the new one is an
+   * alternative and the position is asked about (not decided). Where it is the first, it is the main move.
+   */
+  async markNewAlternatives(id: number, idxs: number[]): Promise<void> {
+    if (idxs.length === 0) return;
+    const rows = await this.db.select<{ idx: number; fen_before: string; main: number }>(
+      `SELECT idx, fen_before, main FROM move_node WHERE user_opening_id = ? AND is_user_move = 1`,
+      [id],
+    );
+    const fresh = new Set(idxs);
+    const key = (f: string) => f.split(' ').slice(0, 4).join(' ');
+    const groups = new Map<string, { idx: number; main: number }[]>();
+    for (const r of rows) {
+      const k = key(r.fen_before);
+      groups.set(k, [...(groups.get(k) ?? []), { idx: r.idx, main: r.main }]);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2 || !g.some((r) => fresh.has(r.idx))) continue;
+      const hasMain = g.some((r) => !fresh.has(r.idx) && r.main === 1);
+      const first = Math.min(...g.map((r) => r.idx));
+      for (const r of g) {
+        if (!fresh.has(r.idx)) continue;
+        const main = !hasMain && r.idx === first ? 1 : 0;
+        await this.db.execute(`UPDATE move_node SET main = ?, decided = 0 WHERE user_opening_id = ? AND idx = ?`, [main, id, r.idx]);
+      }
+    }
+  }
+
+  /** The user's answer to the question about a position: the main move and which moves are trained. */
+  async setRoles(id: number, changes: { idx: number; main: boolean; trained: boolean }[]): Promise<void> {
+    for (const c of changes) {
+      await this.db.execute(`UPDATE move_node SET main = ?, trained = ?, decided = 1 WHERE user_opening_id = ? AND idx = ?`, [
+        c.main ? 1 : 0,
+        c.trained ? 1 : 0,
+        id,
+        c.idx,
+      ]);
+    }
   }
 
   /**
@@ -604,7 +657,10 @@ export class CardRepo {
   constructor(private db: SqlDriver) {}
 
   /** Create fresh cards for these user-move nodes (existing cards stay untouched). */
-  async ensureCards(openingId: number, nodeIdxs: number[], now: number): Promise<number> {
+  async ensureCards(openingId: number, nodeIdxs0: number[], now: number): Promise<number> {
+    // only moves the user trains get cards; accepted-only moves are answered without a card
+    const untrained = new Set((await this.db.select<{ idx: number }>(`SELECT idx FROM move_node WHERE user_opening_id = ? AND trained = 0`, [openingId])).map((r) => r.idx));
+    const nodeIdxs = nodeIdxs0.filter((i) => !untrained.has(i));
     const before = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM review_card WHERE user_opening_id = ?`, [openingId]);
     const s = newCardState(now);
     for (let i = 0; i < nodeIdxs.length; i += 40) {
@@ -677,6 +733,11 @@ export class CardRepo {
     for (const idx of nodeIdxs) {
       await this.db.execute(`UPDATE review_card SET due = MIN(due, ?) WHERE user_opening_id = ? AND node_idx = ?`, [now, openingId, idx]);
     }
+  }
+
+  /** Remove the cards of moves the user no longer trains (their review history stays in the log). */
+  async dropCards(openingId: number, nodeIdxs: number[]): Promise<void> {
+    for (const idx of nodeIdxs) await this.db.execute(`DELETE FROM review_card WHERE user_opening_id = ? AND node_idx = ?`, [openingId, idx]);
   }
 
   async resetFails(openingId: number, nodeIdx: number): Promise<void> {

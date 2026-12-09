@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pairMoves } from '../core/moveRows';
-import { displaySan } from '../core/figurines';
+import { SanText } from './SanText';
 import { recognizeAlong } from '../core/catalog';
 import { playBoardMove, START_FEN } from '../core/chessutil';
 import { validateFen } from '../core/analysisTree';
@@ -560,7 +560,7 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
             rows={pairMoves(
               game.moves.map((m, i) => (
                 <span key={i} className={`mv plain ${i === game.moves.length - 1 ? 'on' : ''}`} data-current={i === game.moves.length - 1 ? 'true' : undefined}>
-                  {displaySan(m.san, settings.moveNotation)}
+                  <SanText san={m.san} notation={settings.moveNotation} by={m.by} />
                 </span>
               )),
               game.startFen,

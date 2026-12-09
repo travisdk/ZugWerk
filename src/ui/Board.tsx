@@ -59,9 +59,16 @@ export function Board({ fen, orientation, lastMove, shapes, arrow, interactive, 
       drawable: { enabled: false, visible: true },
     });
     cg.current = api;
-    const ro = new ResizeObserver(() => api.redrawAll());
+    // Redraw after the layout has settled: redrawing inside the observer callback can trigger
+    // "ResizeObserver loop completed with undelivered notifications".
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => api.redrawAll());
+    });
     ro.observe(host.current);
     return () => {
+      cancelAnimationFrame(frame);
       ro.disconnect();
       api.destroy();
       cg.current = null;

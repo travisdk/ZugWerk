@@ -9,7 +9,8 @@ import { reviewGame } from '../core/gameReview';
 import type { MoveKind, ReviewEntry } from '../core/gameReview';
 import { mergeLine } from '../core/mergeLine';
 import { pairMoves } from '../core/moveRows';
-import { displaySan } from '../core/figurines';
+import { SanText } from './SanText';
+import { moverOf } from '../core/figurines';
 import { MoveList, useBoardHeight } from './MoveList';
 import { playUci } from '../core/engine';
 import type { Color } from '../core/types';
@@ -190,7 +191,7 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
         data-kind={e?.kind ?? ''}
         data-current={id === cur ? 'true' : undefined}
       >
-        {displaySan(n.san, settings.moveNotation)}
+        <SanText san={n.san} notation={settings.moveNotation} by={moverOf(n.fen)} />
         {e && mine(e) && MARK[e.kind] && <span className="mark">{MARK[e.kind]}</span>}
       </button>
     );

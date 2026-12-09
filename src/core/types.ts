@@ -48,6 +48,12 @@ export interface MoveNodeData {
   children: number[];
   /** Set on moves of repertoires the app built; absent on imported ones. */
   source?: MoveSource;
+  /** Of several of the user's moves in the same position: the main one (default true). */
+  main?: boolean;
+  /** False when the user only accepts this move and does not train it (default true). */
+  trained?: boolean;
+  /** False until the user has answered the question about this position (default true). */
+  decided?: boolean;
 }
 
 export interface Shape {

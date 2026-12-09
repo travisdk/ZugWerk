@@ -113,6 +113,7 @@ export const SAN_SQUARES: Record<string, [string, string]> = {
   e4: ['e2', 'e4'],
   Nf3: ['g1', 'f3'],
   Bc4: ['f1', 'c4'],
+  a6: ['a7', 'a6'],
   c3: ['c2', 'c3'],
   d4: ['d2', 'd4'],
   Ng5: ['f3', 'g5'],

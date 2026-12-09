@@ -1,32 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { displaySan } from '../src/core/figurines';
+import { moverOf, sanSegments } from '../src/core/figurines';
 
-const S = {
-  outline: { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' },
-  filled: { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞' },
-};
+const text = (san: string, notation: 'letters' | 'symbols') =>
+  sanSegments(san, notation)
+    .map((s) => ('symbol' in s ? s.symbol : s.text))
+    .join('');
 
-describe('displaySan', () => {
-  it('letters: the move is unchanged', () => {
-    expect(displaySan('Nf3', 'letters')).toBe('Nf3');
-    expect(displaySan('Qxd5+', 'letters')).toBe('Qxd5+');
+describe('sanSegments', () => {
+  it('letters: the move is one plain text segment', () => {
+    expect(sanSegments('Nf3', 'letters')).toEqual([{ text: 'Nf3' }]);
+    expect(text('Qxd5+', 'letters')).toBe('Qxd5+');
   });
-  it('outline: the piece letter becomes the hollow symbol, the rest stays', () => {
-    expect(displaySan('Nf3', 'outline')).toBe(`${S.outline.N}︎f3`);
-    expect(displaySan('Qxd5+', 'outline')).toBe(`${S.outline.Q}︎xd5+`);
-    expect(displaySan('Kg1', 'outline')).toBe(`${S.outline.K}︎g1`);
+  it('symbols: the leading piece letter becomes a symbol, the rest stays text', () => {
+    expect(sanSegments('Nf3', 'symbols')).toEqual([{ symbol: '♞︎' }, { text: 'f3' }]);
+    expect(sanSegments('Qxd5+', 'symbols')).toEqual([{ symbol: '♛︎' }, { text: 'xd5+' }]);
+    expect(sanSegments('Kg1', 'symbols')[0]).toEqual({ symbol: '♚︎' });
   });
-  it('filled: the same moves with the filled symbols', () => {
-    expect(displaySan('Bb5', 'filled')).toBe(`${S.filled.B}︎b5`);
+  it('symbols: the same symbol for both sides (the colour comes from the chip)', () => {
+    expect(text('Bb5', 'symbols')).toBe('♝︎b5');
   });
   it('pawn moves and captures without a letter are unchanged', () => {
-    expect(displaySan('e4', 'outline')).toBe('e4');
-    expect(displaySan('exd5', 'filled')).toBe('exd5');
+    expect(text('e4', 'symbols')).toBe('e4');
+    expect(text('exd5', 'symbols')).toBe('exd5');
   });
-  it('a promotion symbol is replaced too', () => {
-    expect(displaySan('e8=Q+', 'outline')).toBe(`e8=${S.outline.Q}︎+`);
+  it('a promotion piece becomes a symbol too', () => {
+    expect(text('e8=Q+', 'symbols')).toBe('e8=♛︎+');
   });
   it('castling is unchanged', () => {
-    expect(displaySan('O-O-O', 'filled')).toBe('O-O-O');
+    expect(text('O-O-O', 'symbols')).toBe('O-O-O');
+  });
+});
+
+describe('moverOf', () => {
+  it('the side that moved is the opposite of the side to move after the move', () => {
+    // after 1. e4 it is Black to move, so White moved
+    expect(moverOf('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1')).toBe('white');
+    expect(moverOf('rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2')).toBe('black');
   });
 });

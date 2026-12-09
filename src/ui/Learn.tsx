@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pairMoves } from '../core/moveRows';
-import { displaySan } from '../core/figurines';
+import { SanText } from './SanText';
+import { moverOf } from '../core/figurines';
 import { MoveList, useBoardHeight } from './MoveList';
 import { suggestColor } from '../core/catalog';
 import { playBoardMove, sanToSquares } from '../core/chessutil';
@@ -9,6 +10,7 @@ import { LEARN_AUTO_MS, LEARN_ROUND_PAUSE_MS, arrowVisible, attempt, autoStep, b
 import type { FlowMove } from '../core/learnFlow';
 import { matchByMoves } from '../core/matching';
 import { buildLines, fensAlong } from '../core/tree';
+import { repertoireAlternatives } from '../core/drill';
 import type { OpeningTree } from '../core/types';
 import type { UserOpeningRow } from '../data/repositories';
 import { userMoveIds } from '../data/importer';
@@ -118,6 +120,8 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
   const lastMove: [string, string] | undefined = lastNode ? [lastNode.uci.slice(0, 2), lastNode.uci.slice(2, 4)] : undefined;
   const expected = waiting && pendingNode ? sanToSquares(pendingNode.fenBefore, pendingNode.san) : undefined;
   const arrow = expected && arrowOn ? expected : undefined;
+  /** Moves of the user's repertoire in the position asked (more than one: say so). */
+  const repertoireCount = waiting && pendingNode ? repertoireAlternatives(tree, pendingNode.id).length : 0;
 
   // the opponent's moves are played by the app, with a pause; a finished round starts again after a short while
   useEffect(() => {
@@ -274,6 +278,11 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
             {flow.passes > 1 && <span className="muted small">{t('learnRound', { a: flow.pass, b: flow.passes })} · </span>}
             {prompt}
           </div>
+          {repertoireCount > 1 && (
+            <div className="repertoire-count" data-testid="repertoire-count">
+              {t('repertoireCount', { n: repertoireCount })}
+            </div>
+          )}
           <div className="comment-card" data-testid="comment">
             {(flow.step > 0 || (waiting && arrowOn)) && (
               <div className="comment-head">
@@ -302,7 +311,7 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
                   data-testid="learn-move"
                   data-current={i + 1 === flow.step ? 'true' : undefined}
                 >
-                  {displaySan(n.san, settings.moveNotation)}
+                  <SanText san={n.san} notation={settings.moveNotation} by={moverOf(n.fen)} />
                 </span>
               )),
               tree.startFen,

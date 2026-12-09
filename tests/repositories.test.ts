@@ -5,6 +5,7 @@ import { INDEXER_MAX_STUDY_ATTEMPTS } from '../src/core/config';
 import { LichessApi } from '../src/core/lichess';
 import { buildTree, parseChapters } from '../src/core/pgn';
 import { buildLines, userMoves } from '../src/core/tree';
+import type { MoveNodeData } from '../src/core/types';
 import { Repos } from '../src/data/repositories';
 import { migrate } from '../src/data/schema';
 import { CARO_STUDY_PGN } from './fixtures/pgn';
@@ -34,7 +35,7 @@ describe('schema and settings', () => {
     await migrate(repos.db);
     await migrate(repos.db);
     const v = await repos.db.select<{ value: string }>(`SELECT value FROM meta WHERE key='schema_version'`);
-    expect(v[0]!.value).toBe('6');
+    expect(v[0]!.value).toBe('7');
   });
   it('returns defaults and stores overrides', async () => {
     const s = await repos.settings.load();
@@ -49,7 +50,11 @@ describe('openings, trees and cards', () => {
   it('round-trips a tree through SQLite', async () => {
     const { id, tree } = await addCaro();
     const loaded = (await repos.openings.getTree(id, 'black'))!;
-    expect(loaded.nodes).toEqual(tree.nodes);
+    // the moves come back as they went in; roles are checked separately
+    const strip = ({ main, trained, decided, ...rest }: MoveNodeData) => rest;
+    expect(loaded.nodes.map(strip)).toEqual(tree.nodes.map(strip));
+    // Caro-Kann has variations: the second move of a position is an alternative, asked about and not yet decided
+    expect(loaded.nodes.some((n) => n.isUserMove && n.main === false && n.decided === false)).toBe(true);
     expect(loaded.startFen).toBe(tree.startFen);
     expect((await repos.openings.list())[0]).toMatchObject({ id, name: 'Caro-Kann: Advance', color: 'black', author: 'testauthor' });
     expect(await repos.openings.findBySource('chapter', 'AAAAAAAA', 'BBBBBBBB', 'black')).toBeDefined();

@@ -62,6 +62,14 @@ kbd { font: 0.72em ui-monospace, monospace; background: rgba(127,127,127,0.18); 
 .page { width: 100%; max-width: 1180px; margin: 0 auto; padding: 2rem 2rem 1rem; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.5rem; }
 .subtitle { color: var(--muted); margin-top: 0.35rem; }
+/* Short windows: a more compact page header, so more of the screen is left for the content. */
+@media (max-height: 900px) {
+  .page { padding-top: 1rem; }
+  .page-head { margin-bottom: 0.9rem; }
+  h1 { font-size: 1.6rem; }
+  .subtitle { margin-top: 0.2rem; }
+  .two-col { gap: 1.6rem; }
+}
 .hero-title { font-size: 2.4rem; margin-bottom: 1.5rem; }
 .crumbs .link-button { color: var(--muted); }
 section { margin-bottom: 2rem; }
@@ -131,7 +139,8 @@ button.card:hover { transform: translateY(-2px); }
 /* two column layout with board */
 .two-col { display: grid; grid-template-columns: minmax(280px, 560px) minmax(300px, 1fr); gap: 2.5rem; align-items: start; }
 @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
-.col-board { display: grid; gap: 0.9rem; }
+/* Board screens: the board shrinks with the window height, so the board and the line under it fit on one screen. */
+.col-board { display: grid; gap: 0.9rem; max-width: max(280px, calc(100vh - 340px)); }
 .col-side { display: grid; gap: 1.2rem; align-content: start; }
 .you-are-in { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; background: var(--accent-soft); border-radius: 12px; padding: 0.6rem 0.9rem; }
 .you-are-in .label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent-strong); font-weight: 700; }
@@ -261,6 +270,8 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 
 /* Evaluation bar next to the board */
 .board-with-eval { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: stretch; }
+/* The board keeps its square shape from its width. Stretching it to the row height squashed it when the eval bar's min-height set the row. */
+.board-with-eval > .board { align-self: start; }
 .eval-bar { position: relative; border-radius: 6px; overflow: hidden; background: #2b2b2b; border: 1px solid var(--line, #d8d4cb); min-height: 120px; }
 .eval-bar.pending { opacity: 0.35; }
 .eval-bar .eval-white { position: absolute; left: 0; right: 0; bottom: 0; background: #f5f3ee; transition: height 0.3s ease; }
@@ -341,6 +352,10 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .mv.on { background: var(--accent); color: #fff; }
 .mv.plain { cursor: default; padding: 0; }
 .mv.plain:hover { background: none; }
+/* Piece symbols in move notation: white = white symbol with a thin black outline on a white chip; black = a solid black chip */
+.fig { display: inline-block; line-height: 1; padding: 0 0.12em; border-radius: 3px; }
+.fig-white { background: #fff; color: #fff; -webkit-text-stroke: 0.035em #000; }
+.fig-black { background: #000; color: #000; -webkit-text-stroke: 0.035em #000; }
 .mv .mark { margin-left: 0.1rem; }
 .mv.kind-inaccuracy { color: #a87700; }
 .mv.kind-mistake { color: #c4620a; }
@@ -384,3 +399,15 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .movelist .move-no { color: var(--muted); font-size: 0.85rem; margin-right: 0.1rem; }
 .movelist .variation { color: var(--muted); font-size: 0.9rem; }
 .movelist .mv { padding: 0.05rem 0.3rem; }
+
+.window-close { font-size: 1.1rem; line-height: 1; padding: 0.5rem 0.8rem; }
+
+/* A question with more than one move of the user's repertoire in the position */
+.repertoire-count { display: inline-block; font-size: 0.9rem; font-weight: 600; color: var(--accent-strong); background: var(--accent-soft); padding: 0.25rem 0.6rem; border-radius: 999px; margin-bottom: 0.4rem; }
+
+/* Positions where the user has more than one move */
+.role-group { border: 1px solid var(--line); border-radius: 12px; padding: 0.7rem 0.9rem; margin: 0.6rem 0; background: var(--surface); }
+.role-group.asked { border-color: var(--accent); background: var(--accent-soft); }
+.role-question { font-weight: 600; margin: 0 0 0.4rem; }
+.role-row { margin: 0.2rem 0; }
+.role-train { margin: 0.2rem 0 0.2rem 1.4rem; display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.92rem; }

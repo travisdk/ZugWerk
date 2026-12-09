@@ -185,7 +185,7 @@ test('piece symbols in the move list, chosen in Settings; no quit button outside
   await page.goto('/');
   await page.getByTestId('nav-settings').click();
   await expect(page.getByTestId('quit-app')).toHaveCount(0); // only in the desktop app
-  await page.getByTestId('move-notation').selectOption('outline');
+  await page.getByTestId('move-notation').selectOption('symbols');
   await page.getByTestId('nav-analysis').click();
   await dragMove(page, 'analysis-board', 'g1', 'f3');
   await expect(page.getByTestId('move-list')).toContainText('♘');

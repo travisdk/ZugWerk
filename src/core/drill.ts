@@ -177,6 +177,10 @@ export interface AnswerOutcome {
   comment: string;
   /** Present when this answer produced a grade (first answer on a card). */
   record?: ReviewRecord;
+  /** Right, but another move of the user's repertoire in this position was played. */
+  alternative?: boolean;
+  /** Another question at this position follows: the user can also play the other repertoire move(s). */
+  more?: boolean;
 }
 
 export interface SessionSummary {
@@ -188,9 +192,41 @@ export interface SessionSummary {
   failedNodes: { openingId: number; nodeId: number }[];
 }
 
+const epdKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
+
 function sameMove(a: string, b: string): boolean {
   const clean = (s: string) => s.replace(/[+#!?]/g, '');
   return clean(a) === clean(b);
+}
+
+/**
+ * Every user move in the same position as this node (same board, same side to move), within the opening.
+ * Includes the node itself. Covers sibling variations and moves reached by transposition.
+ */
+export function repertoireAlternatives(tree: OpeningTree, nodeId: number): MoveNodeData[] {
+  const key = epdKey(tree.nodes[nodeId]!.fenBefore);
+  return tree.nodes.filter((n) => n.isUserMove && n.parent !== null && epdKey(n.fenBefore) === key);
+}
+
+/** The continuation from `from`: at each branch the child holding the most remaining asks, else the first child. */
+function continuationFrom(tree: OpeningTree, from: number, asks: Set<number>): number[] {
+  const countBelow = (id: number): number => tree.nodes[id]!.children.reduce((s, k) => s + countBelow(k), asks.has(id) ? 1 : 0);
+  const out: number[] = [];
+  for (let cur = from; ; ) {
+    out.push(cur);
+    const kids = tree.nodes[cur]!.children;
+    if (kids.length === 0) return out;
+    let best = kids[0]!;
+    let bestCount = -1;
+    for (const k of kids) {
+      const c = countBelow(k);
+      if (c > bestCount) {
+        best = k;
+        bestCount = c;
+      }
+    }
+    cur = best;
+  }
 }
 
 /** Pure state machine for one drill session. The UI feeds it moves and reads the next step. */
@@ -200,6 +236,10 @@ export class DrillSession {
   private revealed = false;
   private wrongAttempts = 0;
   private hintUsed = false;
+  /** Further questions at the current position, after the first right answer there ("Can you also play the other one?"). */
+  private pending: number[] = [];
+  /** Nodes already graded or accepted in this session. */
+  private answered = new Set<number>();
   readonly records: ReviewRecord[] = [];
   private askedTotal: number;
   private askedDone = 0;
@@ -231,14 +271,19 @@ export class DrillSession {
     for (;;) {
       const item = this.plan.items[this.itemIdx];
       if (!item) return { kind: 'done' };
+      const tree = this.openings.get(item.openingId)!.tree;
+      if (this.pending.length > 0) {
+        return { kind: 'ask', node: tree.nodes[this.pending[0]!]!, openingId: item.openingId, revealed: this.revealed };
+      }
       const nodeId = item.nodes[this.nodeIdx];
       if (nodeId === undefined) {
         this.itemIdx++;
         this.nodeIdx = 0;
         continue;
       }
-      const node = this.openings.get(item.openingId)!.tree.nodes[nodeId]!;
-      if (item.ask.has(nodeId)) return { kind: 'ask', node, openingId: item.openingId, revealed: this.revealed };
+      const node = tree.nodes[nodeId]!;
+      // A move already answered in this session (as another line's question) is not asked again.
+      if (item.ask.has(nodeId) && (this.revealed || !this.answered.has(nodeId))) return { kind: 'ask', node, openingId: item.openingId, revealed: this.revealed };
       return { kind: 'auto', node, openingId: item.openingId };
     }
   }
@@ -257,31 +302,88 @@ export class DrillSession {
 
   /**
    * Submit the user's move (SAN) for the current question.
-   * Wrong first answer: the card is graded Again and the right move is revealed;
-   * the user must then play it (no further grading) before the line continues.
+   * - The expected move, or another move of the user's repertoire in the same position, is right.
+   *   The move played gets the grade; the expected move's card is left as it is.
+   * - Any other move is wrong: the card is graded Again and the right move is revealed;
+   *   the user must then play it (no further grading) before the line continues.
    */
   answer(san: string, elapsedMs: number, now: number): AnswerOutcome {
     const s = this.current();
     if (s.kind !== 'ask') throw new Error('No question is pending');
+    const opening = this.openings.get(s.openingId)!;
     const expected = s.node.san;
-    const ok = sameMove(san, expected);
     const base = { expected, comment: s.node.comment };
 
     if (this.revealed) {
-      if (!ok) return { correct: false, ...base };
+      if (!sameMove(san, expected)) return { correct: false, ...base };
       this.finishQuestion();
       return { correct: true, ...base };
     }
 
-    const opening = this.openings.get(s.openingId)!;
-    if (!ok) this.wrongAttempts++;
+    const ok = sameMove(san, expected);
+    const alt = ok ? undefined : repertoireAlternatives(opening.tree, s.node.id).find((n) => n.id !== s.node.id && sameMove(san, n.san));
+    if (!ok && !alt) {
+      this.wrongAttempts++;
+      const rec = this.grade(opening, s.node.id, elapsedMs, now);
+      this.revealed = true;
+      return { correct: false, ...base, record: rec };
+    }
+
+    const chosen = alt ?? s.node;
+    const isMain = this.pending.length === 0;
+    const rec = this.grade(opening, chosen.id, elapsedMs, now);
+    const alternative = chosen.id !== s.node.id;
+
+    if (!isMain) {
+      // A further question at this position: the answer is done, the line continues afterwards.
+      this.pending.shift();
+      this.askedDone++;
+      this.recount();
+      return { correct: true, ...base, record: rec, alternative, more: this.pending.length > 0 };
+    }
+
+    // The first right answer at this position: the line continues with the move played.
+    const item = this.plan.items[this.itemIdx]!;
+    const tree = opening.tree;
+    if (alternative) {
+      const prefix = item.nodes.slice(0, this.nodeIdx);
+      const remaining = new Set([...item.ask].filter((n) => n !== s.node.id && n !== chosen.id));
+      const tail = continuationFrom(tree, chosen.id, remaining);
+      let last = -1;
+      tail.forEach((n, k) => {
+        if (remaining.has(n)) last = k;
+      });
+      item.nodes = [...prefix, ...tail.slice(0, Math.max(last, 0) + 1)];
+      item.ask.delete(s.node.id);
+    }
+    item.ask.delete(chosen.id);
+
+    // Other repertoire moves here that are due today are asked next, before the line goes on.
+    const extras = repertoireAlternatives(tree, s.node.id)
+      .filter((n) => n.id !== chosen.id && !this.answered.has(n.id))
+      .filter((n) => {
+        const card = opening.cards.get(n.id);
+        return card !== undefined && isDueToday(card, now);
+      })
+      .map((n) => n.id);
+    this.pending = extras;
+    if (extras.length === 0) this.nodeIdx++;
+    this.askedDone++;
+    this.recount();
+    return { correct: true, ...base, record: rec, alternative, more: extras.length > 0 };
+  }
+
+  /** Grade one node on this question's timing and hints. Nodes without a card (not trained) are not graded. */
+  private grade(opening: DrillOpening, nodeId: number, elapsedMs: number, now: number): ReviewRecord | undefined {
+    this.answered.add(nodeId);
+    const card = opening.cards.get(nodeId);
+    if (!card) return undefined;
     const rating = gradeAnswer({ wrongAttempts: this.wrongAttempts, hintUsed: this.hintUsed, elapsedMs });
-    const card = opening.cards.get(s.node.id)!;
     const result = reviewCard(card.state, rating, now, this.retention);
     const fails = card.fails + (rating === 'again' ? 1 : 0);
     const rec: ReviewRecord = {
-      openingId: s.openingId,
-      nodeId: s.node.id,
+      openingId: opening.id,
+      nodeId,
       rating,
       wrongAttempts: this.wrongAttempts,
       hintUsed: this.hintUsed,
@@ -296,13 +398,7 @@ export class DrillSession {
     // Reflect the new state so later planning in this session sees it.
     card.state = result.card;
     card.fails = fails;
-
-    if (ok) {
-      this.finishQuestion();
-      return { correct: true, ...base, record: rec };
-    }
-    this.revealed = true;
-    return { correct: false, ...base, record: rec };
+    return rec;
   }
 
   private finishQuestion() {
@@ -310,7 +406,22 @@ export class DrillSession {
     this.wrongAttempts = 0;
     this.hintUsed = false;
     this.askedDone++;
-    this.nodeIdx++;
+    if (this.pending.length > 0) this.pending.shift();
+    else this.nodeIdx++;
+    this.recount();
+  }
+
+  /** Questions still to come, counted from the current step. */
+  private recount() {
+    let total = this.askedDone + this.pending.length;
+    this.plan.items.forEach((item, i) => {
+      if (i < this.itemIdx) return;
+      item.nodes.forEach((n, k) => {
+        if (i === this.itemIdx && k < this.nodeIdx) return;
+        if (item.ask.has(n) && !this.answered.has(n)) total++;
+      });
+    });
+    this.askedTotal = total;
   }
 
   summary(): SessionSummary {

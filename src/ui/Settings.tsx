@@ -74,8 +74,7 @@ export function SettingsPage() {
             <span>{t('moveNotation')}</span>
             <select value={settings.moveNotation} onChange={(e) => void setSetting('moveNotation', e.target.value as MoveNotation)} data-testid="move-notation">
               <option value="letters">{t('notation_letters')}</option>
-              <option value="outline">{t('notation_outline')}</option>
-              <option value="filled">{t('notation_filled')}</option>
+              <option value="symbols">{t('notation_symbols')}</option>
             </select>
           </label>
           <label className="field-row">

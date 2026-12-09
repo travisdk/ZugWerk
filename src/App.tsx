@@ -20,6 +20,7 @@ import { AppContext } from './ui/app';
 import type { AppCtx } from './ui/app';
 import type { Route } from './ui/routes';
 import { setSoundEnabled } from './ui/sound';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 
 /** Test-only knobs; set by Playwright before the app loads, absent in normal use. */
 interface TestConfig {
@@ -174,6 +175,11 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
           {stack.length > 1 && (
             <button className="btn ghost back" onClick={back} data-testid="back">
               ← {t('back')}
+            </button>
+          )}
+          {'__TAURI_INTERNALS__' in window && (
+            <button className="btn ghost window-close" onClick={() => void getCurrentWindow().close()} aria-label={t('closeWindow')} title={t('closeWindow')} data-testid="close-window">
+              ✕
             </button>
           )}
         </header>

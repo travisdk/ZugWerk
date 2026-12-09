@@ -80,7 +80,12 @@ export function useBoardHeight(ref: RefObject<HTMLElement | null>): number | und
       const v = board?.getBoundingClientRect().height ?? 0;
       setH(v > 0 ? v : undefined);
     };
-    const ro = new ResizeObserver(measure);
+    // Measure in the next frame so the state update is not made inside the observer callback.
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
     ro.observe(el);
     measure();
     observed.current = { el, ro };
