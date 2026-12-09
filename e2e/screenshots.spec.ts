@@ -9,7 +9,12 @@ import type { PuzzleFile } from '../src/core/puzzleData';
 /** Screenshots for docs/screenshots. They also check that each screen is really showing what it should. */
 const DIR = join(process.cwd(), 'docs/screenshots');
 mkdirSync(DIR, { recursive: true });
-const shot = (page: Page, name: string) => page.screenshot({ path: join(DIR, `${name}.png`) });
+// SHOTS=name1,name2 (set by pnpm test:visual) saves only those screenshots; the flow still runs through.
+const only = process.env.SHOTS ? new Set(process.env.SHOTS.split(',').map((s) => s.trim())) : undefined;
+const shot = async (page: Page, name: string) => {
+  if (only && !only.has(name)) return;
+  await page.screenshot({ path: join(DIR, `${name}.png`) });
+};
 
 test.beforeEach(async ({ page }) => {
   await mockNetwork(page);
