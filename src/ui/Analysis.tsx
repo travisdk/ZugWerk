@@ -9,6 +9,7 @@ import { reviewGame } from '../core/gameReview';
 import type { MoveKind, ReviewEntry } from '../core/gameReview';
 import { mergeLine } from '../core/mergeLine';
 import { pairMoves } from '../core/moveRows';
+import { displaySan } from '../core/figurines';
 import { MoveList, useBoardHeight } from './MoveList';
 import { playUci } from '../core/engine';
 import type { Color } from '../core/types';
@@ -54,7 +55,7 @@ function initialOf(route: AnalysisRoute): Where {
 }
 
 export function AnalysisPage({ route }: { route: AnalysisRoute }) {
-  const { t, go, repos, engine, version, bump } = useApp();
+  const { t, go, repos, engine, version, bump, settings } = useApp();
   const [w, setW] = useState<Where>(() => initialOf(route));
   const { tree, cur } = w;
   const [engineOn, setEngineOn] = useState(true);
@@ -189,7 +190,7 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
         data-kind={e?.kind ?? ''}
         data-current={id === cur ? 'true' : undefined}
       >
-        {n.san}
+        {displaySan(n.san, settings.moveNotation)}
         {e && mine(e) && MARK[e.kind] && <span className="mark">{MARK[e.kind]}</span>}
       </button>
     );

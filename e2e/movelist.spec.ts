@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { destsOf, needsPromotion, playBoardMove, START_FEN } from '../src/core/chessutil';
 import type { Route } from '../src/ui/routes';
-import { chooseSide, continueAfterImport, mockNetwork, playLearnLine } from './helpers';
+import { chooseSide, continueAfterImport, dragMove, mockNetwork, playLearnLine } from './helpers';
 
 /** Screenshots for the review go here, outside the project. */
 const SHOTS = join(homedir(), 'Programmering/ClaudeCode/ZugWerk-screenshots/movelist');
@@ -175,5 +175,25 @@ test('an opening group at 1400 px: the line is shown as the same list', async ({
   await expect(page.getByTestId('group-moves').locator('.ml-row').first()).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: shot('group-1400.png') });
+  expect(errors).toEqual([]);
+});
+
+test('piece symbols in the move list, chosen in Settings; no quit button outside the desktop app', async ({ page }) => {
+  await mockNetwork(page);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await page.getByTestId('nav-settings').click();
+  await expect(page.getByTestId('quit-app')).toHaveCount(0); // only in the desktop app
+  await page.getByTestId('move-notation').selectOption('outline');
+  await page.getByTestId('nav-analysis').click();
+  await dragMove(page, 'analysis-board', 'g1', 'f3');
+  await expect(page.getByTestId('move-list')).toContainText('♘');
+  await expect(page.getByTestId('move-list')).not.toContainText('Nf3');
+  await page.getByTestId('nav-settings').click();
+  await page.getByTestId('move-notation').selectOption('letters');
+  await page.getByTestId('nav-analysis').click();
+  await dragMove(page, 'analysis-board', 'e2', 'e4'); // the analysis board starts again after leaving the page
+  await expect(page.getByTestId('move-list')).toContainText('e4');
   expect(errors).toEqual([]);
 });

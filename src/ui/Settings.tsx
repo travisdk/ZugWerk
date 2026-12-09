@@ -5,6 +5,8 @@ import { languages } from '../i18n';
 import type { Lang } from '../i18n';
 import type { Settings } from '../data/repositories';
 import { COVERAGES, LEVELS } from '../core/levels';
+import type { MoveNotation } from '../core/figurines';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { COVERAGE_KEY } from './BuildGuide';
 import { LEVEL_KEY } from './levelText';
 import { useApp } from './app';
@@ -66,6 +68,14 @@ export function SettingsPage() {
             <select value={settings.pieceSet} onChange={(e) => void setSetting('pieceSet', e.target.value as Settings['pieceSet'])}>
               <option value="classic">{t('pieces_classic')}</option>
               <option value="bold">{t('pieces_bold')}</option>
+            </select>
+          </label>
+          <label className="field-row">
+            <span>{t('moveNotation')}</span>
+            <select value={settings.moveNotation} onChange={(e) => void setSetting('moveNotation', e.target.value as MoveNotation)} data-testid="move-notation">
+              <option value="letters">{t('notation_letters')}</option>
+              <option value="outline">{t('notation_outline')}</option>
+              <option value="filled">{t('notation_filled')}</option>
             </select>
           </label>
           <label className="field-row">
@@ -268,8 +278,22 @@ export function SettingsPage() {
           </p>
         </section>
       </div>
+      {inTauri() && (
+        <section aria-labelledby="quit-h">
+          <h2 id="quit-h">{t('quitApp')}</h2>
+          <p className="muted small">{t('quitHint')}</p>
+          <button className="btn ghost" onClick={() => void getCurrentWindow().close()} data-testid="quit-app">
+            {t('quitApp')}
+          </button>
+        </section>
+      )}
     </Page>
   );
+}
+
+/** True inside the desktop app (not in the browser test build, where there is no window to close). */
+function inTauri(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
 function LichessSection() {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pairMoves } from '../core/moveRows';
+import { displaySan } from '../core/figurines';
 import { MoveList, useBoardHeight } from './MoveList';
 import { suggestColor } from '../core/catalog';
 import { playBoardMove, sanToSquares } from '../core/chessutil';
@@ -301,7 +302,7 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
                   data-testid="learn-move"
                   data-current={i + 1 === flow.step ? 'true' : undefined}
                 >
-                  {n.san}
+                  {displaySan(n.san, settings.moveNotation)}
                 </span>
               )),
               tree.startFen,

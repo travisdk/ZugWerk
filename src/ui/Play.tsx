@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pairMoves } from '../core/moveRows';
+import { displaySan } from '../core/figurines';
 import { recognizeAlong } from '../core/catalog';
 import { playBoardMove, START_FEN } from '../core/chessutil';
 import { validateFen } from '../core/analysisTree';
@@ -292,7 +293,7 @@ function SetupScreen({ route, prefs, onPrefs, onStart }: { route: PlayRoute; pre
 // ---------------------------------------------------------------- the game
 
 function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; onAgain: (s: Setup) => void }) {
-  const { t, go, repos, engine, catalog, makeExplorer, authState, bump } = useApp();
+  const { t, go, repos, engine, catalog, makeExplorer, authState, bump, settings } = useApp();
   const me = setup.userColor;
   const colRef = useRef<HTMLDivElement>(null);
   const boardH = useBoardHeight(colRef);
@@ -559,7 +560,7 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
             rows={pairMoves(
               game.moves.map((m, i) => (
                 <span key={i} className={`mv plain ${i === game.moves.length - 1 ? 'on' : ''}`} data-current={i === game.moves.length - 1 ? 'true' : undefined}>
-                  {m.san}
+                  {displaySan(m.san, settings.moveNotation)}
                 </span>
               )),
               game.startFen,

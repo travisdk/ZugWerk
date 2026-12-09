@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { pairMoves } from '../core/moveRows';
+import { displaySan } from '../core/figurines';
 import { START_FEN } from '../core/chessutil';
 import { MoveList, useBoardHeight } from './MoveList';
 import { getGroup, isUnder, pathOf, suggestColor } from '../core/catalog';
@@ -26,7 +27,7 @@ import { ColorPicker, useColorChoice, useFlip } from './color';
 const CHILD_LIMIT = 24;
 
 export function GroupPage({ path }: { path: string[] }) {
-  const { catalog, t, go, setIndexFocus } = useApp();
+  const { catalog, t, go, setIndexFocus, settings } = useApp();
   const group = getGroup(catalog, path);
   const colRef = useRef<HTMLDivElement>(null);
   const boardH = useBoardHeight(colRef);
@@ -75,7 +76,7 @@ export function GroupPage({ path }: { path: string[] }) {
               // the line as written in the catalogue: "1. e4 e5 2. Nf3", numbers and results left out
               group.opening.pgn.split(/\s+/).filter((w) => w && !/^\d+\.+$/.test(w) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(w)).map((san, i) => (
                 <span key={i} className="san">
-                  {san}
+                  {displaySan(san, settings.moveNotation)}
                 </span>
               )),
               START_FEN, // catalogue lines are written from the usual start position

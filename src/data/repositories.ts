@@ -1,3 +1,4 @@
+import type { MoveNotation } from '../core/figurines';
 import { DEFAULT_NEW_PER_DAY, DEFAULT_RETENTION, PROBLEM_FAIL_COUNT, studyUrlBase } from './constants';
 import { INDEXER_MAX_STUDY_ATTEMPTS } from '../core/config';
 import type { SqlDriver, SqlValue } from './driver';
@@ -18,6 +19,8 @@ export interface Settings {
   language: 'en' | 'da';
   boardTheme: 'brown' | 'green' | 'blue' | 'grey';
   pieceSet: 'classic' | 'bold';
+  /** How the piece letters in move notation are shown (see core/figurines.ts). */
+  moveNotation: MoveNotation;
   indexCurated: boolean;
   /** Most tactics puzzles that "Train now" adds in a day. */
   tacticsPerDay: number;
@@ -42,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'en',
   boardTheme: 'green',
   pieceSet: 'classic',
+  moveNotation: 'letters',
   indexCurated: true,
   tacticsPerDay: TACTICS_PER_DAY_DEFAULT,
   tacticsLevel: TACTICS_START_LEVEL,
