@@ -193,6 +193,7 @@ button.card:hover { transform: translateY(-2px); }
 .field-row.stack { flex-direction: column; align-items: stretch; }
 .field-row input[type='checkbox'] { width: 1.4rem; height: 1.4rem; accent-color: var(--accent); }
 input[type='range'] { accent-color: var(--accent); width: 14rem; }
+.play-setup input[type='range'] { width: 100%; }
 .segmented { display: inline-flex; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }
 .segmented button { border: 0; background: var(--surface); padding: 0.4rem 0.9rem; font-weight: 600; }
 .segmented button.on { background: var(--accent); color: #fff; }
@@ -373,3 +374,4 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .game-clock.active { background: var(--accent-soft); color: var(--accent-strong); }
 .game-clock.low { color: #b42318; }
 .my-games { margin-top: 2rem; }
+.level-range { max-width: none; }

@@ -155,9 +155,12 @@ test('add a pasted PGN, learn it, then drill it with a right and a wrong answer'
   // Drill: first question is 1.e4 – answer wrong, get the arrow, play it for me, then answer the rest correctly.
   const board = 'drill-board';
   await expect(page.getByTestId('drill-prompt')).toHaveAttribute('data-phase', 'ask');
+  await expect(page.getByTestId('analyse-position')).toHaveCount(0); // not while the question is open
   await playMove(page, board, 'a2', 'a3');
   await expect(page.getByTestId('feedback')).toContainText('e4');
   await expect(page.getByTestId('drill-prompt')).toHaveAttribute('data-phase', 'revealed');
+  await expect(page.getByTestId('analyse-position')).toBeVisible(); // after an answer
+  await expect(page.getByTestId('play-from-here')).toBeVisible();
   await page.keyboard.press('Enter'); // "play it for me"
 
   const sequence = ['Nf3', 'Bc4', 'c3', 'd4', 'Ng5', 'exd5'];

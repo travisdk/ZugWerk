@@ -85,6 +85,7 @@ export function PlayPage({ route }: { route: PlayRoute }) {
   const { repos } = useApp();
   const [setup, setSetup] = useState<Setup | undefined>();
   const [prefs, setPrefs] = useState<Prefs | undefined>();
+  const [round, setRound] = useState(0); // a new game is a new component, so nothing is left over from the last one
   useEffect(() => {
     void repos.settings.getRaw(PREFS_KEY).then((raw) => {
       const saved = { ...DEFAULT_PREFS, ...(raw as Partial<Prefs> | undefined) };
@@ -94,8 +95,12 @@ export function PlayPage({ route }: { route: PlayRoute }) {
     });
   }, [repos, route.fen, route.openingId]);
   if (!prefs) return <main className="page" />;
-  if (setup) return <PlayGame key={JSON.stringify(setup.prefs) + setup.startFen + (setup.bookLine?.join('') ?? '')} setup={setup} onNew={() => setSetup(undefined)} onAgain={(s) => setSetup(s)} />;
-  return <SetupScreen route={route} prefs={prefs} onPrefs={setPrefs} onStart={setSetup} />;
+  const start = (s: Setup) => {
+    setRound((r) => r + 1);
+    setSetup(s);
+  };
+  if (setup) return <PlayGame key={round} setup={setup} onNew={() => setSetup(undefined)} onAgain={start} />;
+  return <SetupScreen route={route} prefs={prefs} onPrefs={setPrefs} onStart={start} />;
 }
 
 // ---------------------------------------------------------------- setup
@@ -300,6 +305,8 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
   const [msg, setMsg] = useState<Key | undefined>();
   const [confirmResign, setConfirmResign] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [copied, setCopied] = useState(false);
   const flip = useFlip(me);
   const [left, setLeft] = useState<Record<Color, number> | undefined>(setup.clock ? { white: clockStartMs(setup.clock), black: clockStartMs(setup.clock) } : undefined);
@@ -315,6 +322,7 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
     if (over || turn === me) return;
     let alive = true;
     setThinking(true);
+    setFailed(false);
     void (async () => {
       const level = levelParams(setup.level);
       const started = Date.now();
@@ -340,7 +348,11 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
       if (!alive || !uci) return;
       setGame((g) => (g.moves.length === game.moves.length ? (playMove(g, uci!) ?? g) : g));
       setThinking(false);
-    })().catch(() => alive && setThinking(false));
+    })().catch(() => {
+      if (!alive) return;
+      setThinking(false);
+      setFailed(true);
+    });
     return () => {
       alive = false;
       setThinking(false);
@@ -348,7 +360,7 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
     };
     // the opponent moves when the game changes (a move, an undo, the end)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game.moves.length, over]);
+  }, [game.moves.length, over, retry]);
 
   // sounds, and the clock gets its increment when a move is made
   const lenRef = useRef(game.moves.length);
@@ -493,6 +505,14 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
             {over ? t('gameOver') : myTurn ? t('yourMove') : t('opponentThinking')}
             {thinking && !over && <span className="spinner" aria-hidden />}
           </p>
+          {failed && !over && (
+            <p className="error-text" role="alert" data-testid="engine-failed">
+              {t('engineFailed')}{' '}
+              <button className="btn ghost small" onClick={() => setRetry((r) => r + 1)} data-testid="engine-retry">
+                {t('tryAgain')}
+              </button>
+            </p>
+          )}
           {msg && (
             <p className="muted" role="status" data-testid="play-msg">
               {t(msg)}

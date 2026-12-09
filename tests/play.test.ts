@@ -215,6 +215,8 @@ describe('a game', () => {
     expect(pgn).toContain('[Date "2026.05.03"]');
     expect(pgn).toContain('[Result "1-0"]');
     expect(pgn).toContain('1. e4 e5 1-0');
+    const hinted = playMove(playMove(newGame(), 'e2e4')!, 'e7e5', { hinted: true })!;
+    expect(gamePgn(hinted, { white: 'a', black: 'b' })).toContain('e5 { hint used }');
     const fenGame = playMove(newGame('8/8/8/4k3/8/8/4P3/4K3 w - - 0 1'), 'e2e4')!;
     expect(gamePgn(fenGame, { white: 'a', black: 'b' })).toContain('[FEN "8/8/8/4k3/8/8/4P3/4K3 w - - 0 1"]');
   });

@@ -458,7 +458,7 @@ export const en = {
   reviewTitle: 'Review of the game',
   reviewing: 'Looking through the game… {a} of {b}',
   reviewClean: 'No inaccuracies, mistakes or blunders on your side. Well played!',
-  reviewSummary: 'Your moves: {i} inaccuracies, {m} mistakes, {b} blunders.',
+  reviewSummary: 'Your moves — inaccuracies: {i}, mistakes: {m}, blunders: {b}.',
   kindGood: 'Good',
   kindInaccuracy: 'Inaccuracy',
   kindMistake: 'Mistake',
@@ -525,4 +525,7 @@ export const en = {
   analyseGame: 'Analyse the game',
   playAgain: 'Play again',
   newGame: 'New game',
+  analysisPaused: 'Paused while the app is in the background.',
+  engineFailed: 'The computer could not start. Close the app and open it again.',
+  tryAgain: 'Try again',
 };

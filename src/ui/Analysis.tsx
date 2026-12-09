@@ -65,7 +65,7 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
   const [newError, setNewError] = useState<string | undefined>();
   const [target, setTarget] = useState<string>('');
   const [added, setAdded] = useState<{ id: number; name: string; count: number } | undefined>();
-  const flip = useFlip('white');
+  const flip = useFlip(route.review ?? 'white');
 
   // a saved analysis is opened from the list
   useEffect(() => {
@@ -83,7 +83,9 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
   const fen = node.fen;
   // no legal move: mate or stalemate, nothing to move and nothing to analyse
   const over = useMemo(() => destsCount(fen) === 0, [fen]);
-  const live = useLiveAnalysis(fen, engineOn && !over);
+  const [progress, setProgress] = useState<[number, number] | undefined>();
+  // while the game is being reviewed the engine is the review's alone
+  const live = useLiveAnalysis(fen, engineOn && !over && !progress);
   const best = live.lines[0];
   const share = best ? whiteShare(whiteScore(fen, best.score)) : undefined;
   const shapes = useMemo(
@@ -99,7 +101,6 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
 
   // ---------------------------------------------------------------- review of a game
   const [review, setReview] = useState<ReviewEntry[] | undefined>();
-  const [progress, setProgress] = useState<[number, number] | undefined>();
   const reviewed = useRef(false);
   useEffect(() => {
     if (!route.review || reviewed.current) return;
@@ -107,8 +108,15 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
     const signal = { aborted: false };
     const line = mainLineFrom(tree, 0).slice(1);
     const moves = line.map((id) => ({ san: tree.nodes[id]!.san, uci: tree.nodes[id]!.uci, fen: tree.nodes[id]!.fen, by: turnOf(tree.nodes[tree.nodes[id]!.parent!]!.fen) }));
-    void reviewGame(engine, tree.startFen, moves, { onProgress: (a, b) => setProgress([a, b]), signal }).then((r) => {
-      if (r && !signal.aborted) setReview(r);
+    setProgress([0, moves.length + 1]);
+    void reviewGame(engine, tree.startFen, moves, { onProgress: (a, b) => !signal.aborted && setProgress([a, b]), signal }).then((r) => {
+      if (signal.aborted) return;
+      if (r) {
+        setReview(r);
+        // start where the first of the user's slips was made, with what was played and what was better on the board
+        const first = r.find((e) => e.kind !== 'good' && e.by === route.review);
+        if (first) setW((cur) => ({ ...cur, cur: tree.nodes[line[first.index]!]!.parent! }));
+      }
       setProgress(undefined);
     });
     return () => {
@@ -269,7 +277,7 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
     <Page title={t('analysisTitle')} subtitle={t('analysisSub')}>
       <div className="two-col analysis">
         <div className="col-board">
-          <BoardBar color="white" flip={flip.button} />
+          {route.review ? <BoardBar color={route.review} flip={flip.button} /> : <div className="board-bar">{flip.button}</div>}
           <div className="board-with-eval">
             {engineOn ? <EvalBarView share={share} orientation={flip.orientation} label={desc ? evalSentence(desc, t) : undefined} /> : <div className="eval-bar pending" aria-hidden />}
             <Board
@@ -304,7 +312,9 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
                   </p>
                 )}
                 {over && <p className="muted">{t('gameOverHere')}</p>}
-                {!over && live.lines.length === 0 && <p className="muted" data-testid="engine-thinking"><span className="spinner" aria-hidden /> {t('thinking')}</p>}
+                {live.status === 'error' && <p className="error-text" role="alert" data-testid="engine-error">{t('engineFailed')}</p>}
+                {!over && !progress && live.status === 'off' && <p className="muted" data-testid="engine-paused">{t('analysisPaused')}</p>}
+                {!over && live.lines.length === 0 && !progress && live.status !== 'off' && <p className="muted" data-testid="engine-thinking"><span className="spinner" aria-hidden /> {t('thinking')}</p>}
                 <ol className="engine-lines" data-testid="engine-lines">
                   {live.lines.map((l) => {
                     const d = describeEval(fen, l.score);
@@ -321,9 +331,11 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
                     );
                   })}
                 </ol>
-                <p className="muted small" data-testid="engine-depth">
-                  {t('depthReached', { n: live.depth })}
-                </p>
+                {live.depth > 0 && (
+                  <p className="muted small" data-testid="engine-depth">
+                    {t('depthReached', { n: live.depth })}
+                  </p>
+                )}
               </>
             )}
             <details className="advanced">

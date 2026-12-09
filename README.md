@@ -69,6 +69,39 @@ is yours).
   Tactics and on the opening page (click it to switch side), and the first time an opening is learned from
   the side that meets it, a note says so. *F* (or the button) flips the board for a moment; nothing is saved.
 
+## Analysis and playing against the computer
+
+- **Analysis** (menu *Analysis*, and the button *Analyse this position* in Learn, Drill after an answer, Tactics
+  after a solution, and on opening pages). A free board for both sides (drag or click, click), a move list with
+  variations (delete a move, make a variation the main line, arrow keys, `F` flips), the three best lines in
+  plain words ("White is slightly better") with arrows and a bar, a switch to turn the computer off, numbers
+  only under *Advanced*. The search is background work: it stops when the position changes, when the page is
+  left and when the app is in the background. New position: the start, a pasted FEN or a pasted PGN with
+  variations; copy FEN and PGN; *Add to my repertoire* (as a new opening, which asks which side you play, or a
+  line into an opening you have); save under a name and reopen from *My analyses*. Below the board: "You are in",
+  the Wikibooks box and what is played here (needs the Lichess sign-in). `src/core/analysisTree.ts`.
+- **Play** (menu *Play*, and *Play on from here*). One setup screen: side (or random), level 400–3000 with a
+  short description, where to start (the usual, this position, or one of the user's openings: the computer then
+  follows a random line of it for as long as the user does), clock (none, 5+3, 10+5, 15+10) and *Human-like
+  opening* (on by default; with the Lichess sign-in the computer picks the opening moves by how often players of
+  that level play them, then plays on by itself; without it, no message, it simply plays). During the game: take
+  back, hint (an arrow, noted in the game), offer a draw (accepted only late and when the position is level:
+  `src/core/opponent.ts`), resign. No evaluation is shown. After the game: the result, *Analyse the game*
+  (a review that marks the user's inaccuracies `?!`, mistakes `?` and blunders `??` from the loss in evaluation,
+  thresholds in `src/core/gameReview.ts`, with the better move as an arrow), the **opening check** (where the game
+  left the user's repertoire and who left it; a user slip can be put in Drill as an extra repetition card, an
+  opponent's surprise leads to *Build on from here*), copy PGN, *Play again*, and the list *My games*.
+- **How the strength is lowered** (`src/core/strength.ts`, one table with the parameters of each level): from
+  1400 Elo up Stockfish's own limiter (`UCI_LimitStrength` + `UCI_Elo`, checked to exist in the bundled lite
+  build, together with a depth that grows with the level); 3000 is full strength. Below that (400–1200) a shallow
+  search (depth 1–6) with a cap on positions searched, `Skill Level` 0–10, and a controlled random pick among
+  the best 4–6 lines: only moves at most 150–400 centipawns worse than the best are possible, and better ones are
+  more likely, so a low level makes human-looking slips and never gives away the queen for nothing; a mate in one
+  is always played. The computer pauses 0.3–2.2 seconds, longer at low levels. One engine serves everything, with
+  a queue: work that is not background work goes first and stops a running background search.
+- **Calibration**: `pnpm calibrate` lets the levels play each other (real Stockfish, several processes) and
+  writes `docs/calibration.md`.
+
 ## Checking moves, building a repertoire and finding gaps
 
 - **Stockfish** is built into the app (see *Chess engine* below); the user never installs or starts anything.

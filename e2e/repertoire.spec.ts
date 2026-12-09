@@ -200,9 +200,12 @@ async function playSolution(page: Page, color: 'white' | 'black', solution: stri
 test('tactics: a puzzle solved without a mistake is not shown again; a failed one becomes a repetition card', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('featured').getByText('Caro-Kann Defense', { exact: true }).click();
+  await expect(page.getByTestId('analyse-position')).toBeVisible(); // opening pages have the buttons too
+  await expect(page.getByTestId('play-from-here')).toBeVisible();
   await page.getByTestId('color-white').click();
   await page.getByTestId('tactics-btn').click();
   await expect(page.getByTestId('puzzle')).toBeVisible();
+  await expect(page.getByTestId('analyse-position')).toHaveCount(0); // not before the puzzle is solved
   await expect(page.getByTestId('tactics-level')).toContainText('Level about 1200');
 
   // 1) solve cleanly
@@ -213,6 +216,7 @@ test('tactics: a puzzle solved without a mistake is not shown again; a failed on
   const result = page.getByTestId('puzzle-result');
   await expect(result).toHaveAttribute('data-outcome', 'clean');
   await expect(result).toContainText('Solved without a mistake');
+  await expect(page.getByTestId('analyse-position')).toBeVisible(); // after the solution
   await expect(page.getByTestId('puzzle-opening')).toContainText('From a game in the Caro-Kann Defense');
   await expect(result.getByRole('link', { name: 'See the game on Lichess' })).toBeVisible();
   await expect(page.getByTestId('tactics-level')).not.toContainText('Level about 1200'); // level went up

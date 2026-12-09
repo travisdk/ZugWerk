@@ -7,6 +7,7 @@ import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
 import { isLowCoverage } from './extendUi';
 import { BoardBar, useFlip } from './color';
+import { PositionActions } from './PositionActions';
 import { useAsync, useKeys } from './hooks';
 import { DueTactics } from './Tactics';
 import { tacticsQuota } from '../core/puzzle';
@@ -247,6 +248,7 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
             <Board fen={fen} orientation={flip.orientation} lastMove={lastMove} arrow={arrow} interactive={interactive} nonce={nonce} testId="drill-board" />
           </div>
           <YouAreIn fens={path} />
+          {phase !== 'ask' && phase !== 'auto' && <PositionActions fen={fen} />}
           <ProgressBar value={progress.total ? progress.done / progress.total : 0} label={t('progress')} />
         </div>
         <div className="col-side">

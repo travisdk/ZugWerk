@@ -11,6 +11,7 @@ import { useApp } from './app';
 import { Board } from './Board';
 import { ExternalLink, Page } from './components';
 import { BoardBar, useFlip } from './color';
+import { PositionActions } from './PositionActions';
 import { useAsync } from './hooks';
 import type { Route } from './routes';
 import { setSoundEnabled, sounds } from './sound';
@@ -118,6 +119,7 @@ function PuzzlePlayer({
           <BoardBar color={run.color} flip={flip.button} />
           <Board fen={fen} orientation={flip.orientation} lastMove={lastMove} arrow={arrow} interactive={interactive} nonce={nonce} testId="puzzle-board" />
         </div>
+        {phase === 'done' && <PositionActions fen={fen} />}
       </div>
       <div className="col-side">
         {phase !== 'done' ? (

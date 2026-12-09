@@ -139,7 +139,8 @@ export function gamePgn(g: GameState, info: GameInfo): string {
   }
   let node = game.moves;
   for (const m of g.moves) {
-    const child = new ChildNode<PgnNodeData>({ san: m.san } as PgnNodeData);
+    // a move played after asking for a hint is marked in the game
+    const child = new ChildNode<PgnNodeData>({ san: m.san, ...(m.hinted ? { comments: ['hint used'] } : {}) } as PgnNodeData);
     node.children.push(child);
     node = child;
   }

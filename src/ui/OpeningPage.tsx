@@ -12,6 +12,7 @@ import { authorUrl } from '../core/lichess';
 import { GapsSection } from './Gaps';
 import { BoardBar, useFlip } from './color';
 import { CoverageSection } from './extendUi';
+import { PositionActions } from './PositionActions';
 
 /** One opening with its three phases: Learn, Drill, Play (later). */
 export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boolean }) {
@@ -71,6 +72,7 @@ export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boo
           <BoardBar color={row.color} onChangeSide={row.sourceKind === 'built' ? undefined : () => { setSwitching(true); setDuplicate(false); document.querySelector('[data-testid="colour-section"]')?.scrollIntoView?.({ block: 'center' }); }} flip={flip.button} />
           <Board fen={fens.at(-1)!} orientation={flip.orientation} animate={false} lastMove={lastNode ? [tree.nodes[lastNode]!.uci.slice(0, 2), tree.nodes[lastNode]!.uci.slice(2, 4)] : undefined} />
           <YouAreIn opening={opening} />
+          <PositionActions fen={fens.at(-1)!} startFen={tree.startFen} ucis={shown.map((id) => tree.nodes[id]!.uci)} />
         </div>
         <div className="col-side">
           <div className="phases" data-testid="phases">

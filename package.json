@@ -13,7 +13,8 @@
     "tauri": "tauri",
     "e2e": "playwright test",
     "data:wikibooks": "tsx scripts/build-wikibooks.ts",
-    "data:puzzles": "tsx scripts/build-puzzles.ts"
+    "data:puzzles": "tsx scripts/build-puzzles.ts",
+    "calibrate": "tsx scripts/calibrate.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

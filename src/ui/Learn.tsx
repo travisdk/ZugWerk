@@ -14,6 +14,7 @@ import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
 import { BoardBar, useFlip } from './color';
 import { AboutPosition } from './AboutPosition';
+import { PositionActions } from './PositionActions';
 import { EvalBar } from './EvalBar';
 import { ExtensionBox, useSuggestion } from './extendUi';
 import { SOURCE_KEY } from './sourceText';
@@ -247,6 +248,7 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
             <Board fen={fen} orientation={flip.orientation} lastMove={lastMove} shapes={arrow ? undefined : curNode.shapes} arrow={arrow} interactive={interactive} nonce={nonce} testId="learn-board" />
           </div>
           <YouAreIn fens={fens} />
+          <PositionActions fen={fen} startFen={tree.startFen} ucis={nodes.slice(0, flow.step).map((i) => tree.nodes[i]!.uci)} />
           <ProgressBar value={lineNo / lines.length} label={t('progress')} />
         </div>
         <div className="col-side">

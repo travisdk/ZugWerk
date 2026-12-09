@@ -17,6 +17,7 @@ import { forceColor } from '../data/importer';
 import { hasPuzzles } from '../data/puzzleStore';
 import type { Color } from '../core/types';
 import { AboutPosition } from './AboutPosition';
+import { PositionActions } from './PositionActions';
 import { ColorPicker, useColorChoice, useFlip } from './color';
 
 const CHILD_LIMIT = 24;
@@ -59,6 +60,7 @@ export function GroupPage({ path }: { path: string[] }) {
         <div className="col-board">
           <div className="board-bar">{flip.button}</div>
           <Board fen={group.opening.fen} orientation={flip.orientation} animate={false} testId="group-board" />
+          <PositionActions fen={group.opening.fen} />
           <YouAreIn opening={group.opening} />
           <div className="muted moves-line">{group.opening.pgn}</div>
         </div>

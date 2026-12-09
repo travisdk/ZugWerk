@@ -22,7 +22,13 @@ export function useKeys(handlers: Record<string, (e: KeyboardEvent) => void>, de
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      if (el && el.tagName === 'INPUT') {
+        // typing into a field is never a shortcut; a tick box or slider that has the focus only keeps the keys it uses itself
+        const type = (el as HTMLInputElement).type;
+        const own = type === 'checkbox' || type === 'radio' || type === 'range' ? [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] : undefined;
+        if (!own || own.includes(e.key)) return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const h = handlers[e.key] ?? handlers[e.key.toLowerCase()];
       if (h) {

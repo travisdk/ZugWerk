@@ -450,7 +450,7 @@ export const da: Partial<Record<keyof typeof en, string>> = {
   reviewTitle: 'Gennemgang af partiet',
   reviewing: 'Gennemgår partiet… {a} af {b}',
   reviewClean: 'Ingen unøjagtigheder, fejl eller bommerter på din side. Godt spillet!',
-  reviewSummary: 'Dine træk: {i} unøjagtigheder, {m} fejl, {b} bommerter.',
+  reviewSummary: 'Dine træk – unøjagtigheder: {i}, fejl: {m}, bommerter: {b}.',
   kindGood: 'Godt',
   kindInaccuracy: 'Unøjagtighed',
   kindMistake: 'Fejl',
@@ -517,4 +517,7 @@ export const da: Partial<Record<keyof typeof en, string>> = {
   analyseGame: 'Analysér partiet',
   playAgain: 'Spil igen',
   newGame: 'Nyt parti',
+  analysisPaused: 'På pause, mens appen er i baggrunden.',
+  engineFailed: 'Computeren kunne ikke starte. Luk appen og åbn den igen.',
+  tryAgain: 'Prøv igen',
 };
