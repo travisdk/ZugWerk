@@ -28,8 +28,12 @@ export function EvalBar({ fen, orientation }: { fen: string; orientation: 'white
       clearTimeout(timer);
     };
   }, [fen, engine]);
+  return <EvalBarView share={share} orientation={orientation} label={share === undefined ? undefined : share > 0.58 ? t('evalWhite') : share < 0.42 ? t('evalBlack') : t('evalEqual')} />;
+}
+
+/** The bar itself: `share` is White's part, 0..1 (undefined while nothing is known). */
+export function EvalBarView({ share, orientation, label }: { share: number | undefined; orientation: 'white' | 'black'; label?: string }) {
   if (share === undefined) return <div className="eval-bar pending" aria-hidden />;
-  const label = share > 0.58 ? t('evalWhite') : share < 0.42 ? t('evalBlack') : t('evalEqual');
   return (
     <div className={`eval-bar ${orientation}`} role="img" aria-label={label} title={label} data-testid="eval-bar" data-share={share.toFixed(2)}>
       <div className="eval-white" style={{ height: `${share * 100}%` }} />

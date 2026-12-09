@@ -53,7 +53,17 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
 
   const engine = useMemo<Engine>(() => {
     const mock = testConfig()?.engineMock;
-    if (mock) return { analyse: async (fen, opts) => mock(fen, opts), stop: () => undefined, dispose: () => undefined };
+    if (mock) {
+      return {
+        analyse: async (fen, opts) => {
+          const a = mock(fen, opts);
+          opts?.onInfo?.(a.lines);
+          return a;
+        },
+        stop: () => undefined,
+        dispose: () => undefined,
+      };
+    }
     // started the first time something needs it, so the app opens as fast as before
     return { analyse: (fen, opts) => sharedEngine().analyse(fen, opts), stop: () => sharedEngine().stop(), dispose: () => undefined };
   }, []);
@@ -154,6 +164,8 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
           <nav>
             {nav('home', t('navHome'))}
             {nav('repertoire', t('navRepertoire'))}
+            {nav('analysis', t('navAnalysis'))}
+            {nav('play', t('navPlay'))}
             {nav('add', t('navAdd'))}
             {nav('problems', t('navProblems'))}
             {nav('settings', t('navSettings'))}

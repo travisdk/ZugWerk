@@ -15,7 +15,7 @@ export interface BoardProps {
   /** Arrow drawn on top (e.g. the correct move). */
   arrow?: { orig: string; dest: string; color?: 'green' | 'red' | 'yellow' | 'blue' };
   /** When set, the user can move this colour's pieces; called with the board squares. */
-  interactive?: { color: 'white' | 'black'; onMove: (orig: string, dest: string) => void } | null;
+  interactive?: { color: 'white' | 'black' | 'both'; onMove: (orig: string, dest: string) => void } | null;
   animate?: boolean;
   className?: string;
   /** Static preview, no interaction and no coordinates. */
@@ -23,12 +23,14 @@ export interface BoardProps {
   testId?: string;
   /** Change to force the board back to `fen` (e.g. after a rejected move). */
   nonce?: number;
+  /** Mark the king of the side to move when it is in check. */
+  check?: boolean;
 }
 
 const BRUSH: Record<string, string> = { green: 'green', red: 'red', yellow: 'yellow', blue: 'blue' };
 
 /** Thin React wrapper around chessground. */
-export function Board({ fen, orientation, lastMove, shapes, arrow, interactive, animate = true, className, mini, testId, nonce }: BoardProps) {
+export function Board({ fen, orientation, lastMove, shapes, arrow, interactive, animate = true, className, mini, testId, nonce, check }: BoardProps) {
   const host = useRef<HTMLDivElement>(null);
   const cg = useRef<Api | null>(null);
   const lastNonce = useRef(nonce);
@@ -89,7 +91,7 @@ export function Board({ fen, orientation, lastMove, shapes, arrow, interactive, 
       orientation,
       turnColor: turnOf(fen),
       lastMove: lastMove as Key[] | undefined,
-      check: undefined,
+      check: check ? true : undefined,
       viewOnly: !!mini,
       movable: {
         color: interactive?.color,
@@ -103,7 +105,7 @@ export function Board({ fen, orientation, lastMove, shapes, arrow, interactive, 
       api.cancelMove();
       api.selectSquare(null);
     }
-  }, [fen, orientation, lastMove, shapes, arrow, interactive, mini, nonce]);
+  }, [fen, orientation, lastMove, shapes, arrow, interactive, mini, nonce, check]);
 
   return <div ref={host} className={`board ${className ?? ''}`} data-testid={testId} data-fen={fen} />;
 }

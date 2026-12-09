@@ -16,5 +16,12 @@ export type Route =
   | { name: 'build'; path?: string[]; color?: Color }
   /** Build on from the end of a line of one of the user's openings (`node` is the end position). */
   | { name: 'extend'; id: number; node: number }
+  /**
+   * Analysis board. `pgn` or `fen` (with optional `ucis` played from it) set the position; `id` opens a saved analysis;
+   * `review` runs the game review for the side the user played.
+   */
+  | { name: 'analysis'; fen?: string; ucis?: string[]; pgn?: string; id?: number; review?: Color }
+  /** Play against the computer; `fen`/`ucis` offer "from this position". */
+  | { name: 'play'; fen?: string; ucis?: string[]; openingId?: number }
   | { name: 'problems' }
   | { name: 'settings' };

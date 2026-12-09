@@ -317,3 +317,59 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .side-tag { position: absolute; top: 0.4rem; right: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 999px; font-size: 0.75rem; background: color-mix(in srgb, var(--accent, #3d7a58) 16%, transparent); color: var(--accent, #3d7a58); }
 .side-why { margin: 0.3rem 0 0.8rem; }
 .side-tag.inline { position: static; margin-left: 0.5rem; }
+
+/* Analysis and Play */
+.topbar nav { flex-wrap: wrap; }
+.nav-item { padding: 0.5rem 0.75rem; white-space: nowrap; }
+@media (max-width: 1100px) { .topbar { gap: 0.8rem; padding: 0.7rem 1rem; } }
+.row-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+.row-between { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.position-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.8rem 0; }
+.error-text { color: var(--danger, #a33); }
+.btn.big { padding: 0.8rem 2rem; font-size: 1.1rem; }
+.switch { display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer; font-weight: 600; }
+.switch input { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
+.engine-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.9rem 1.1rem; margin-bottom: 1.2rem; }
+.engine-panel h2 { margin: 0; font-size: 1.1rem; }
+.eval-sentence { font-size: 1.2rem; font-weight: 700; margin: 0.5rem 0; }
+.engine-lines { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.3rem; }
+.engine-line { width: 100%; display: grid; grid-template-columns: 11rem 1fr; gap: 0.7rem; text-align: left; border: 1px solid var(--line); background: var(--surface-2, #f6f3ec); border-radius: 8px; padding: 0.4rem 0.6rem; }
+.engine-line:hover { border-color: var(--accent); }
+.line-eval { font-weight: 600; color: var(--muted); }
+.line-moves { font-variant-numeric: tabular-nums; }
+.advanced { margin-top: 0.5rem; color: var(--muted); }
+.move-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.7rem 0.9rem; line-height: 2; min-height: 3rem; }
+.move-no { color: var(--muted); margin-right: 0.15rem; font-size: 0.9rem; }
+.mv { border: 0; background: none; padding: 0.1rem 0.35rem; border-radius: 6px; font-weight: 600; }
+.mv:hover { background: var(--surface-2, #eee); }
+.mv.on { background: var(--accent); color: #fff; }
+.mv.plain { cursor: default; padding: 0; }
+.mv.plain:hover { background: none; }
+.mv .mark { margin-left: 0.1rem; }
+.mv.kind-inaccuracy { color: #a87700; }
+.mv.kind-mistake { color: #c4620a; }
+.mv.kind-blunder { color: #b42318; }
+.mv.on.kind-inaccuracy, .mv.on.kind-mistake, .mv.on.kind-blunder { color: #fff; }
+.variation { color: var(--muted); font-size: 0.95rem; }
+.review { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.9rem 1.1rem; margin-bottom: 1.2rem; }
+.issues { padding-left: 1.2rem; margin: 0.3rem 0 0.8rem; }
+.opening-check { border-top: 1px solid var(--line); margin-top: 0.8rem; padding-top: 0.6rem; }
+.opening-check h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+.saved-list { list-style: none; padding: 0; display: grid; gap: 0.4rem; }
+.link-button.danger { color: var(--danger, #a33); }
+.play-setup { display: grid; gap: 1.2rem; max-width: 640px; }
+.play-setup h2 { font-size: 1.05rem; margin: 0 0 0.4rem; }
+.level-big { font-size: 1.5rem; margin: 0 0 0.3rem; }
+.level-range { width: 100%; accent-color: var(--accent); }
+.level-ends { display: flex; justify-content: space-between; }
+.radio-list { display: grid; gap: 0.4rem; }
+.radio { display: flex; gap: 0.6rem; align-items: center; cursor: pointer; }
+.play-options { display: grid; gap: 0.3rem; }
+.play-status { font-size: 1.15rem; font-weight: 700; display: flex; gap: 0.6rem; align-items: center; }
+.play-buttons .confirm-inline { display: inline-flex; gap: 0.4rem; align-items: center; }
+.result-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.9rem 1.1rem; margin-top: 1rem; box-shadow: var(--shadow); }
+.result-panel h2 { margin: 0; }
+.game-clock { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.1rem; padding: 0.2rem 0.6rem; margin: 0.3rem 0; width: max-content; border-radius: 8px; background: var(--surface-2, #eee); color: var(--muted); }
+.game-clock.active { background: var(--accent-soft); color: var(--accent-strong); }
+.game-clock.low { color: #b42318; }
+.my-games { margin-top: 2rem; }

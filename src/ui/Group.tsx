@@ -195,7 +195,7 @@ function ChaptersSection({ path, title, color }: { path: string[]; title: string
   );
 }
 
-function ExplorerSection({ fen }: { fen: string }) {
+export function ExplorerSection({ fen }: { fen: string }) {
   const { api, t, auth, authState } = useApp();
   const { data } = useAsync<{ result?: ExplorerResult; needsLogin?: boolean }>(async () => {
     if (!authState.ready) return { result: undefined };

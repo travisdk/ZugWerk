@@ -1,4 +1,6 @@
 import { AddPage } from './Add';
+import { AnalysisPage } from './Analysis';
+import { PlayPage } from './Play';
 import { ExtendPage } from './Extend';
 import { BuildPage } from './BuildGuide';
 import { DrillPage } from './Drill';
@@ -35,6 +37,10 @@ export function Screen({ route }: { route: Route }) {
       return <BuildPage key={`${route.path?.join('|') ?? ''}|${route.color ?? ''}`} path={route.path} color={route.color} />;
     case 'extend':
       return <ExtendPage key={`${route.id}|${route.node}`} id={route.id} node={route.node} />;
+    case 'analysis':
+      return <AnalysisPage key={`${route.id ?? ''}|${route.fen ?? ''}|${route.ucis?.join(' ') ?? ''}|${route.pgn?.length ?? ''}|${route.review ?? ''}`} route={route} />;
+    case 'play':
+      return <PlayPage key={`${route.fen ?? ''}|${route.ucis?.join(' ') ?? ''}|${route.openingId ?? ''}`} route={route} />;
     case 'problems':
       return <ProblemsPage />;
     case 'settings':
