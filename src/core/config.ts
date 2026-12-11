@@ -23,7 +23,7 @@ export const DEFAULT_NEW_PER_DAY = 10;
 export const DEFAULT_RETENTION = 0.9;
 
 /** Indexer politeness. Lichess asks for one request at a time. */
-export const INDEXER_DELAY_MS = 1500;
+export const INDEXER_DELAY_MS = 2500;
 export const INDEXER_RATE_LIMIT_WAIT_MS = 65_000;
 export const INDEXER_MAX_STUDIES_PER_AUTHOR = 150;
 export const INDEXER_MAX_CHAPTERS_PER_STUDY = 200;
