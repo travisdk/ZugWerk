@@ -84,6 +84,7 @@ test('a game at level 800 as Black from one of my openings: the opponent follows
 
   // the game is in the list, with its level, side and result
   await page.getByTestId('play-new').click();
+  await page.getByTestId('games-open').click();
   await expect(page.getByTestId('game-row')).toHaveCount(1);
   await expect(page.getByTestId('game-row')).toContainText('level 800');
   await expect(page.getByTestId('game-row')).toContainText('Black');
@@ -189,6 +190,7 @@ test('a game the opponent left my repertoire in: "Build on from here" puts the r
     });
     z.bump();
   });
+  await page.getByTestId('games-open').click();
   await page.getByTestId('game-analyse').click();
   await expect(page.getByTestId('opening-check')).toHaveAttribute('data-kind', 'opponent', { timeout: 90_000 });
   await expect(page.getByTestId('oc-text')).toContainText('your opponent played 2... Nf6');
@@ -215,6 +217,7 @@ test('the review marks my slips with ?! ? ??, shows what was better, and the ope
     });
     z.bump();
   });
+  await page.getByTestId('games-open').click();
   await page.getByTestId('game-analyse').click();
   await expect(page.getByTestId('review-summary')).toBeVisible({ timeout: 90_000 });
   await expect(page.getByTestId('review-summary')).toContainText(/(inaccuracies|mistakes|blunders): [1-9]/);

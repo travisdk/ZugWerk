@@ -27,6 +27,7 @@ import {
 import type { ClockSetting, EndReason, GameState } from '../core/game';
 import { playUci } from '../core/engine';
 import type { Color } from '../core/types';
+import type { PlayedGameInput, PlayedGameRow } from '../data/repositories';
 import type { Key } from '../i18n';
 import { useApp } from './app';
 import { Board } from './Board';
@@ -70,6 +71,8 @@ interface Setup {
   openingId?: number;
   openingName?: string;
   prefs: Prefs;
+  /** An unfinished game being continued: its saved row (the moves it already has are replayed). */
+  resume?: { id: number; ucis: string[]; hints: number; startedAt: number };
 }
 
 const LEVEL_GROUP_KEY: Record<string, Key> = { beginner: 'lvlBeginner', club: 'lvlClub', strong: 'lvlStrong', master: 'lvlMaster' };
@@ -85,10 +88,17 @@ const REASON_KEY: Record<EndReason, Key> = {
 };
 
 export function PlayPage({ route }: { route: PlayRoute }) {
-  const { repos } = useApp();
+  const { repos, t, go } = useApp();
   const [setup, setSetup] = useState<Setup | undefined>();
   const [prefs, setPrefs] = useState<Prefs | undefined>();
   const [round, setRound] = useState(0); // a new game is a new component, so nothing is left over from the last one
+  // continuing an unfinished game: undefined while loading, null when it is no longer there (or already finished)
+  const [resumed, setResumed] = useState<Setup | null | undefined>();
+  useEffect(() => {
+    if (route.resumeId === undefined) return;
+    setResumed(undefined);
+    void repos.games.get(route.resumeId).then((r) => setResumed(r && r.status === 'ongoing' ? setupFromRecord(r) : null));
+  }, [repos, route.resumeId]);
   useEffect(() => {
     void repos.settings.getRaw(PREFS_KEY).then((raw) => {
       const saved = { ...DEFAULT_PREFS, ...(raw as Partial<Prefs> | undefined) };
@@ -97,6 +107,11 @@ export function PlayPage({ route }: { route: PlayRoute }) {
       setPrefs({ ...saved, start, openingId: route.openingId ?? saved.openingId });
     });
   }, [repos, route.fen, route.openingId]);
+  if (route.resumeId !== undefined) {
+    if (resumed === undefined) return <main className="page" />;
+    if (resumed === null) return <Page title={t('playTitle')}><p className="muted" data-testid="game-missing">{t('gameNotFound')}</p></Page>;
+    return <PlayGame key={`resume-${route.resumeId}`} setup={resumed} onNew={() => go({ name: 'play' })} onAgain={() => go({ name: 'play' })} />;
+  }
   if (!prefs) return <main className="page" />;
   const start = (s: Setup) => {
     setRound((r) => r + 1);
@@ -107,6 +122,21 @@ export function PlayPage({ route }: { route: PlayRoute }) {
 }
 
 // ---------------------------------------------------------------- setup
+
+/** The setup that continues a saved, unfinished game: the same colour and level, the moves it already has. */
+export function setupFromRecord(r: PlayedGameRow): Setup {
+  return {
+    userColor: r.color,
+    level: r.level,
+    human: false,
+    takebacks: true,
+    startFen: r.startFen,
+    startUcis: [],
+    openingName: r.opening || undefined,
+    prefs: { ...DEFAULT_PREFS, color: r.color, level: r.level, human: false },
+    resume: { id: r.id, ucis: r.ucis, hints: r.hints, startedAt: r.playedAt },
+  };
+}
 
 /** Turn the choices into a game: the colour drawn if random, a line picked if practising an opening. */
 export async function makeSetup(repos: ReturnType<typeof useApp>['repos'], route: PlayRoute, p: Prefs): Promise<Setup | undefined> {
@@ -147,9 +177,10 @@ export async function makeSetup(repos: ReturnType<typeof useApp>['repos'], route
 }
 
 function SetupScreen({ route, prefs, onPrefs, onStart }: { route: PlayRoute; prefs: Prefs; onPrefs: (p: Prefs) => void; onStart: (s: Setup) => void }) {
-  const { repos, t, go, bump, version, authState } = useApp();
+  const { repos, t, go, version, authState } = useApp();
   const openings = useAsync(() => repos.openings.list(), []);
   const games = useAsync(() => repos.games.list(), [version]);
+  const unfinished = (games.data ?? []).filter((g) => g.status === 'ongoing');
   const [error, setError] = useState(false);
   const idx = LEVELS.findIndex((l) => l.elo === levelParams(prefs.level).elo);
   const lv = LEVELS[idx]!;
@@ -258,33 +289,30 @@ function SetupScreen({ route, prefs, onPrefs, onStart }: { route: PlayRoute; pre
 
       <section aria-labelledby="mg-h" className="my-games">
         <h2 id="mg-h">{t('myGames')}</h2>
-        {(games.data?.length ?? 0) === 0 ? (
-          <p className="muted">{t('noGames')}</p>
-        ) : (
-          <ul className="saved-list" data-testid="game-list">
-            {games.data!.map((g) => {
-              const won = (g.result === '1-0' && g.color === 'white') || (g.result === '0-1' && g.color === 'black');
-              const word = g.result === '1/2-1/2' ? t('resultDraw') : won ? t('resultWin') : t('resultLoss');
-              return (
-                <li key={g.id} data-testid="game-row">
+        {unfinished.length > 0 && (
+          <>
+            <h3 className="small-heading">{t('gamesUnfinished')}</h3>
+            <ul className="saved-list" data-testid="unfinished-list">
+              {unfinished.map((g) => (
+                <li key={g.id} data-testid="unfinished-row" className="game-row">
                   <span>
-                    {new Date(g.playedAt).toLocaleDateString()} · {t('levelShort', { n: g.level })} · {t(g.color)} · <b>{word}</b>
+                    {new Date(g.playedAt).toLocaleDateString()} · {t('levelShort', { n: g.level })} · {t(g.color)}
                     {g.opening ? ` · ${g.opening}` : ''}
                   </span>{' '}
-                  <button className="link-button" onClick={() => go({ name: 'analysis', pgn: g.pgn, review: g.color })} data-testid="game-analyse">
-                    {t('analyseGame')}
-                  </button>{' '}
-                  <button className="link-button" onClick={() => void copyText(g.pgn)} data-testid="game-copy">
-                    {t('copyPgn')}
-                  </button>{' '}
-                  <button className="link-button danger" onClick={() => void repos.games.remove(g.id).then(bump)} data-testid="game-delete">
-                    {t('delete')}
+                  <button className="btn ghost small" onClick={() => go({ name: 'play', resumeId: g.id })} data-testid="unfinished-continue">
+                    {t('gameResume')}
                   </button>
                 </li>
-              );
-            })}
-          </ul>
+              ))}
+            </ul>
+          </>
         )}
+        {(games.data?.length ?? 0) === 0 ? <p className="muted">{t('noGames')}</p> : null}
+        <p>
+          <button className="btn ghost" onClick={() => go({ name: 'games' })} data-testid="games-open">
+            {t('gamesOpenAll')}
+          </button>
+        </p>
       </section>
     </Page>
   );
@@ -299,17 +327,17 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
   const boardH = useBoardHeight(colRef);
   const [game, setGame] = useState<GameState>(() => {
     let g = newGame(setup.startFen);
-    for (const u of setup.startUcis) g = playMove(g, u) ?? g;
+    for (const u of [...setup.startUcis, ...(setup.resume?.ucis ?? [])]) g = playMove(g, u) ?? g;
     return g;
   });
-  const baseLen = useRef(game.moves.length).current;
+  // the moves a game starts with ("from this position") cannot be taken back; a continued game's moves can
+  const baseLen = useRef(setup.startUcis.length).current;
   const [thinking, setThinking] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [hint, setHint] = useState<{ fen: string; orig: string; dest: string } | undefined>();
-  const [hints, setHints] = useState(0);
+  const [hints, setHints] = useState(setup.resume?.hints ?? 0);
   const [msg, setMsg] = useState<Key | undefined>();
   const [confirmResign, setConfirmResign] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -439,26 +467,20 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
   }
   const canUndo = setup.takebacks && !over && game.moves.length - (turn === me ? 2 : 1) >= baseLen && game.moves.length > baseLen;
 
-  // ---- the end: the game is saved once
+  // ---- the opening, the game as PGN, and the repertoire
   const fens = useMemo(() => [game.startFen, ...game.moves.map((m) => m.fen)], [game]);
   const opening = useMemo(() => recognizeAlong(catalog, fens), [catalog, fens]);
+  const startedAt = useRef(setup.resume?.startedAt ?? Date.now()).current;
   const pgn = useMemo(
     () =>
       gamePgn(game, {
         white: me === 'white' ? t('pgnYou') : t('pgnComputer', { n: setup.level }),
         black: me === 'black' ? t('pgnYou') : t('pgnComputer', { n: setup.level }),
         opening: opening?.name,
+        date: new Date(startedAt),
       }),
-    [game, me, opening, setup.level, t],
+    [game, me, opening, setup.level, startedAt, t],
   );
-  useEffect(() => {
-    if (!game.end || saved) return;
-    setSaved(true);
-    void repos.games
-      .add({ playedAt: Date.now(), level: setup.level, color: me, result: game.end.result, reason: game.end.reason, opening: opening?.name ?? '', hints, pgn })
-      .then(bump);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game.end]);
 
   // ---- leaving the repertoire, while playing
   const trees = useAsync(async (): Promise<RepertoireEntry[]> => {
@@ -470,11 +492,40 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
     }
     return out;
   }, [me]);
-  const departed = useMemo(() => {
-    if (!trees.data || over) return false;
-    const k = openingCheck(me, game.moves, trees.data, setup.openingId).kind;
-    return k === 'user' || k === 'opponent';
-  }, [trees.data, game.moves, me, over, setup.openingId]);
+  // where the game left the repertoire (kept after the game ends too: it is marked when the game is replayed)
+  const check = useMemo(() => (trees.data ? openingCheck(me, game.moves, trees.data, setup.openingId) : undefined), [trees.data, game.moves, me, setup.openingId]);
+  const deviationPly = check && (check.kind === 'user' || check.kind === 'opponent') ? check.ply : null;
+  const departed = !over && deviationPly !== null;
+
+  // ---- saved while it is played (so it can be continued) and when it ends; saves run one after the other
+  const recordId = useRef<number | undefined>(setup.resume?.id);
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    if (game.moves.length === 0 && !game.end) return;
+    const input: PlayedGameInput = {
+      playedAt: startedAt,
+      level: setup.level,
+      color: me,
+      result: game.end?.result ?? '*',
+      reason: game.end?.reason ?? '',
+      opening: opening?.name ?? '',
+      eco: opening?.eco ?? '',
+      hints,
+      pgn,
+      status: game.end ? 'finished' : 'ongoing',
+      gameType: 'free',
+      startFen: game.startFen,
+      ucis: game.moves.map((m) => m.uci),
+      deviationPly,
+    };
+    saveQueue.current = saveQueue.current
+      .then(async () => {
+        recordId.current = await repos.games.save({ ...input, id: recordId.current }, Date.now());
+        bump();
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game, hints, deviationPly]);
 
   const hintShape = hint && hint.fen === fen ? [{ orig: hint.orig, dest: hint.dest, color: 'green' as const }] : undefined;
   const status = over ? 'over' : myTurn ? 'mine' : 'thinking';
@@ -576,6 +627,11 @@ function PlayGame({ setup, onNew, onAgain }: { setup: Setup; onNew: () => void; 
                 <button className="btn primary" onClick={() => go({ name: 'analysis', pgn, review: me })} data-testid="analyse-game">
                   {t('analyseGame')}
                 </button>
+                {recordId.current !== undefined && (
+                  <button className="btn ghost" onClick={() => go({ name: 'game', id: recordId.current! })} data-testid="replay-game">
+                    {t('gameOpen')}
+                  </button>
+                )}
                 <button className="btn ghost" onClick={async () => { void (await copyText(pgn)); setCopied(true); }} data-testid="copy-game">
                   {copied ? t('copiedPgn') : t('copyPgn')}
                 </button>

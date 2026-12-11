@@ -34,11 +34,16 @@ export interface Line {
 }
 
 /** All root-to-leaf lines in depth-first order, with the point where each one diverges. */
-export function buildLines(tree: OpeningTree): Line[] {
+/**
+ * The lines of a tree, one per leaf. With `trainable` given, a line is left out when one of its moves is not in the
+ * set (a move set aside, and everything below it). `newFrom` is counted against the lines before it that were kept.
+ */
+export function buildLines(tree: OpeningTree, trainable?: ReadonlySet<number>): Line[] {
   const lines: Line[] = [];
   let prev: number[] = [];
   for (const leaf of leaves(tree)) {
     const nodes = pathTo(tree, leaf);
+    if (trainable && !nodes.every((id) => trainable.has(id))) continue;
     let i = 0;
     while (i < nodes.length && i < prev.length && nodes[i] === prev[i]) i++;
     lines.push({ nodes, newFrom: Math.min(i, nodes.length - 1) });

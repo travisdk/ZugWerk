@@ -163,7 +163,13 @@ export async function mockExplorerTable(page: Page, answer: (q: { source: 'maste
 /** After "Add to my openings": a short line shows a receipt first (an offer to build on); carry on to Learn. */
 export async function continueAfterImport(page: Page) {
   const receipt = page.getByTestId('receipt-continue');
-  await page.getByTestId('learn-board').or(receipt).first().waitFor({ timeout: 15_000 });
+  const notice = page.getByTestId('import-notice-continue');
+  await page.getByTestId('learn-board').or(receipt).or(notice).first().waitFor({ timeout: 15_000 });
+  if (await notice.isVisible()) {
+    // a study with several moves for the user in one position: the notice comes first
+    await notice.click();
+    await page.getByTestId('learn-board').or(receipt).first().waitFor({ timeout: 15_000 });
+  }
   if (await receipt.isVisible()) await receipt.click();
 }
 

@@ -4,6 +4,7 @@ import { Indexer } from '../src/core/indexer';
 import { INDEXER_MAX_STUDY_ATTEMPTS } from '../src/core/config';
 import { LichessApi } from '../src/core/lichess';
 import { buildTree, parseChapters } from '../src/core/pgn';
+import { trainableNodeIds } from '../src/core/repertoireChoice';
 import { buildLines, userMoves } from '../src/core/tree';
 import type { MoveNodeData } from '../src/core/types';
 import { Repos } from '../src/data/repositories';
@@ -35,7 +36,7 @@ describe('schema and settings', () => {
     await migrate(repos.db);
     await migrate(repos.db);
     const v = await repos.db.select<{ value: string }>(`SELECT value FROM meta WHERE key='schema_version'`);
-    expect(v[0]!.value).toBe('7');
+    expect(v[0]!.value).toBe('9');
   });
   it('returns defaults and stores overrides', async () => {
     const s = await repos.settings.load();
@@ -51,23 +52,28 @@ describe('openings, trees and cards', () => {
     const { id, tree } = await addCaro();
     const loaded = (await repos.openings.getTree(id, 'black'))!;
     // the moves come back as they went in; roles are checked separately
-    const strip = ({ main, trained, decided, ...rest }: MoveNodeData) => rest;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the three flags are removed on purpose
+  const strip = ({ main, trained, decided, ...rest }: MoveNodeData) => rest;
     expect(loaded.nodes.map(strip)).toEqual(tree.nodes.map(strip));
-    // Caro-Kann has variations: the second move of a position is an alternative, asked about and not yet decided
-    expect(loaded.nodes.some((n) => n.isUserMove && n.main === false && n.decided === false)).toBe(true);
+    // Caro-Kann has variations: the second move of a position is set aside (not asked about, nothing to answer)
+    expect(loaded.nodes.some((n) => n.isUserMove && n.main === false && n.decided === true && n.trained === false)).toBe(true);
     expect(loaded.startFen).toBe(tree.startFen);
     expect((await repos.openings.list())[0]).toMatchObject({ id, name: 'Caro-Kann: Advance', color: 'black', author: 'testauthor' });
     expect(await repos.openings.findBySource('chapter', 'AAAAAAAA', 'BBBBBBBB', 'black')).toBeDefined();
     expect(await repos.openings.findBySource('chapter', 'AAAAAAAA', 'BBBBBBBB', 'white')).toBeUndefined();
   });
 
-  it('creates cards once per user move and reports stats', async () => {
+  it('creates cards once per trained user move (set-aside moves and the moves below them get none) and reports stats', async () => {
     const { id, tree } = await addCaro();
+    const loaded = (await repos.openings.getTree(id, 'black'))!;
     const ids = userMoves(tree).map((n) => n.id);
-    expect(await repos.cards.ensureCards(id, ids, NOW)).toBe(ids.length);
+    const trained = trainableNodeIds(loaded);
+    const trainedMoves = userMoves(loaded).filter((n) => trained.has(n.id)).map((n) => n.id);
+    expect(trainedMoves.length).toBeLessThan(ids.length); // one of the two Caro-Kann moves in the same position is set aside
+    expect(await repos.cards.ensureCards(id, ids, NOW)).toBe(trainedMoves.length);
     expect(await repos.cards.ensureCards(id, ids, NOW)).toBe(0);
     const st = (await repos.openings.stats(NOW)).get(id)!;
-    expect(st).toMatchObject({ totalMoves: ids.length, learned: ids.length, newCards: ids.length, dueToday: 0, memorised: 0 });
+    expect(st).toMatchObject({ totalMoves: trainedMoves.length, learned: trainedMoves.length, newCards: trainedMoves.length, dueToday: 0, memorised: 0 });
   });
 
   it('only some lines learned means only their moves become cards', async () => {

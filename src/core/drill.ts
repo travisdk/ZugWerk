@@ -2,6 +2,7 @@ import { PROBLEM_FAIL_COUNT } from './config';
 import { gradeAnswer } from './grading';
 import { endOfLocalDay, isNewCard, reviewCard } from './srs';
 import type { CardState, RatingName, ReviewLogData } from './srs';
+import { isSetAside, positionKey, trainableNodeIds } from './repertoireChoice';
 import { buildLines } from './tree';
 import type { Color, MoveNodeData, OpeningTree } from './types';
 
@@ -47,6 +48,15 @@ export interface DrillPlan {
   totalNew: number;
 }
 
+/**
+ * The part of an opening that Drill trains: only the cards of nodes that are not set aside and not below a set-aside
+ * move. Cards of the others are kept in the data, they are just not asked.
+ */
+export function trainedView(o: DrillOpening): DrillOpening {
+  const ok = trainableNodeIds(o.tree);
+  return { ...o, cards: new Map([...o.cards].filter(([id]) => ok.has(id))) };
+}
+
 export function isDueToday(card: DrillCard, now: number): boolean {
   return !isNewCard(card.state) && card.state.due <= endOfLocalDay(now);
 }
@@ -68,7 +78,8 @@ export function countDue(opening: DrillOpening, now: number): number {
  *   so variants sharing their first moves are not drilled twice.
  */
 export function planDrill(openings: DrillOpening[], opts: PlanOptions): DrillPlan {
-  const pool = opts.openingIds ? openings.filter((o) => opts.openingIds!.includes(o.id)) : openings;
+  const chosenPool = opts.openingIds ? openings.filter((o) => opts.openingIds!.includes(o.id)) : openings;
+  const pool = chosenPool.map(trainedView);
   let newAllowance = Math.max(0, opts.newPerDay - opts.newDoneToday);
 
   // Openings with most due reviews first.
@@ -94,7 +105,7 @@ export function planDrill(openings: DrillOpening[], opts: PlanOptions): DrillPla
 
   const items: DrillItem[] = [];
   const pick = (o: DrillOpening, targets: Set<number>, others: Set<number>) => {
-    const lines = buildLines(o.tree);
+    const lines = buildLines(o.tree, trainableNodeIds(o.tree));
     const uncovered = new Set(targets);
     const covered = new Set<number>();
     while (uncovered.size > 0) {
@@ -177,10 +188,11 @@ export interface AnswerOutcome {
   comment: string;
   /** Present when this answer produced a grade (first answer on a card). */
   record?: ReviewRecord;
-  /** Right, but another move of the user's repertoire in this position was played. */
-  alternative?: boolean;
-  /** Another question at this position follows: the user can also play the other repertoire move(s). */
-  more?: boolean;
+  /**
+   * Not the chosen move, but not a hard miss either: a move set aside, or one the engine judges fine. Nothing is graded;
+   * the user is asked for the chosen move (`expected`) again.
+   */
+  gentle?: boolean;
 }
 
 export interface SessionSummary {
@@ -192,41 +204,24 @@ export interface SessionSummary {
   failedNodes: { openingId: number; nodeId: number }[];
 }
 
-const epdKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 
-function sameMove(a: string, b: string): boolean {
+export function sameMove(a: string, b: string): boolean {
   const clean = (s: string) => s.replace(/[+#!?]/g, '');
   return clean(a) === clean(b);
 }
 
 /**
- * Every user move in the same position as this node (same board, same side to move), within the opening.
- * Includes the node itself. Covers sibling variations and moves reached by transposition.
+ * The user's moves in the same position as this node that are set aside (not the chosen one). They are not
+ * right answers in Drill, but they are not hard misses either.
  */
-export function repertoireAlternatives(tree: OpeningTree, nodeId: number): MoveNodeData[] {
-  const key = epdKey(tree.nodes[nodeId]!.fenBefore);
-  return tree.nodes.filter((n) => n.isUserMove && n.parent !== null && epdKey(n.fenBefore) === key);
+export function setAsideMoves(tree: OpeningTree, nodeId: number): MoveNodeData[] {
+  const key = positionKey(tree.nodes[nodeId]!.fenBefore);
+  return tree.nodes.filter((n) => isSetAside(n) && positionKey(n.fenBefore) === key);
 }
 
-/** The continuation from `from`: at each branch the child holding the most remaining asks, else the first child. */
-function continuationFrom(tree: OpeningTree, from: number, asks: Set<number>): number[] {
-  const countBelow = (id: number): number => tree.nodes[id]!.children.reduce((s, k) => s + countBelow(k), asks.has(id) ? 1 : 0);
-  const out: number[] = [];
-  for (let cur = from; ; ) {
-    out.push(cur);
-    const kids = tree.nodes[cur]!.children;
-    if (kids.length === 0) return out;
-    let best = kids[0]!;
-    let bestCount = -1;
-    for (const k of kids) {
-      const c = countBelow(k);
-      if (c > bestCount) {
-        best = k;
-        bestCount = c;
-      }
-    }
-    cur = best;
-  }
+/** Whether `san` is one of the moves set aside in this node's position. */
+export function isSetAsideMove(tree: OpeningTree, nodeId: number, san: string): boolean {
+  return setAsideMoves(tree, nodeId).some((n) => sameMove(san, n.san));
 }
 
 /** Pure state machine for one drill session. The UI feeds it moves and reads the next step. */
@@ -236,9 +231,7 @@ export class DrillSession {
   private revealed = false;
   private wrongAttempts = 0;
   private hintUsed = false;
-  /** Further questions at the current position, after the first right answer there ("Can you also play the other one?"). */
-  private pending: number[] = [];
-  /** Nodes already graded or accepted in this session. */
+  /** Nodes already graded in this session. */
   private answered = new Set<number>();
   readonly records: ReviewRecord[] = [];
   private askedTotal: number;
@@ -272,9 +265,6 @@ export class DrillSession {
       const item = this.plan.items[this.itemIdx];
       if (!item) return { kind: 'done' };
       const tree = this.openings.get(item.openingId)!.tree;
-      if (this.pending.length > 0) {
-        return { kind: 'ask', node: tree.nodes[this.pending[0]!]!, openingId: item.openingId, revealed: this.revealed };
-      }
       const nodeId = item.nodes[this.nodeIdx];
       if (nodeId === undefined) {
         this.itemIdx++;
@@ -301,13 +291,14 @@ export class DrillSession {
   }
 
   /**
-   * Submit the user's move (SAN) for the current question.
-   * - The expected move, or another move of the user's repertoire in the same position, is right.
-   *   The move played gets the grade; the expected move's card is left as it is.
-   * - Any other move is wrong: the card is graded Again and the right move is revealed;
-   *   the user must then play it (no further grading) before the line continues.
+   * Submit the user's move (SAN) for the current question. Only the chosen move is right.
+   * - The chosen move: right. It gets the grade, and the line goes on.
+   * - A move set aside, or one the engine judges fine (`fine`): gentle. Nothing is graded and nothing is revealed;
+   *   the user is asked for the chosen move again.
+   * - Any other move is wrong: the card is graded Again and the chosen move is revealed; the user must then play it
+   *   (no further grading) before the line continues.
    */
-  answer(san: string, elapsedMs: number, now: number): AnswerOutcome {
+  answer(san: string, elapsedMs: number, now: number, fine = false): AnswerOutcome {
     const s = this.current();
     if (s.kind !== 'ask') throw new Error('No question is pending');
     const opening = this.openings.get(s.openingId)!;
@@ -320,57 +311,21 @@ export class DrillSession {
       return { correct: true, ...base };
     }
 
-    const ok = sameMove(san, expected);
-    const alt = ok ? undefined : repertoireAlternatives(opening.tree, s.node.id).find((n) => n.id !== s.node.id && sameMove(san, n.san));
-    if (!ok && !alt) {
-      this.wrongAttempts++;
+    if (sameMove(san, expected)) {
       const rec = this.grade(opening, s.node.id, elapsedMs, now);
-      this.revealed = true;
-      return { correct: false, ...base, record: rec };
-    }
-
-    const chosen = alt ?? s.node;
-    const isMain = this.pending.length === 0;
-    const rec = this.grade(opening, chosen.id, elapsedMs, now);
-    const alternative = chosen.id !== s.node.id;
-
-    if (!isMain) {
-      // A further question at this position: the answer is done, the line continues afterwards.
-      this.pending.shift();
+      this.plan.items[this.itemIdx]!.ask.delete(s.node.id);
+      this.nodeIdx++;
       this.askedDone++;
       this.recount();
-      return { correct: true, ...base, record: rec, alternative, more: this.pending.length > 0 };
+      return { correct: true, ...base, record: rec };
     }
 
-    // The first right answer at this position: the line continues with the move played.
-    const item = this.plan.items[this.itemIdx]!;
-    const tree = opening.tree;
-    if (alternative) {
-      const prefix = item.nodes.slice(0, this.nodeIdx);
-      const remaining = new Set([...item.ask].filter((n) => n !== s.node.id && n !== chosen.id));
-      const tail = continuationFrom(tree, chosen.id, remaining);
-      let last = -1;
-      tail.forEach((n, k) => {
-        if (remaining.has(n)) last = k;
-      });
-      item.nodes = [...prefix, ...tail.slice(0, Math.max(last, 0) + 1)];
-      item.ask.delete(s.node.id);
-    }
-    item.ask.delete(chosen.id);
+    if (isSetAsideMove(opening.tree, s.node.id, san) || fine) return { correct: false, gentle: true, ...base };
 
-    // Other repertoire moves here that are due today are asked next, before the line goes on.
-    const extras = repertoireAlternatives(tree, s.node.id)
-      .filter((n) => n.id !== chosen.id && !this.answered.has(n.id))
-      .filter((n) => {
-        const card = opening.cards.get(n.id);
-        return card !== undefined && isDueToday(card, now);
-      })
-      .map((n) => n.id);
-    this.pending = extras;
-    if (extras.length === 0) this.nodeIdx++;
-    this.askedDone++;
-    this.recount();
-    return { correct: true, ...base, record: rec, alternative, more: extras.length > 0 };
+    this.wrongAttempts++;
+    const rec = this.grade(opening, s.node.id, elapsedMs, now);
+    this.revealed = true;
+    return { correct: false, ...base, record: rec };
   }
 
   /** Grade one node on this question's timing and hints. Nodes without a card (not trained) are not graded. */
@@ -406,14 +361,13 @@ export class DrillSession {
     this.wrongAttempts = 0;
     this.hintUsed = false;
     this.askedDone++;
-    if (this.pending.length > 0) this.pending.shift();
-    else this.nodeIdx++;
+    this.nodeIdx++;
     this.recount();
   }
 
   /** Questions still to come, counted from the current step. */
   private recount() {
-    let total = this.askedDone + this.pending.length;
+    let total = this.askedDone;
     this.plan.items.forEach((item, i) => {
       if (i < this.itemIdx) return;
       item.nodes.forEach((n, k) => {
@@ -448,7 +402,7 @@ export interface ProblemEntry {
 
 export function findProblems(openings: DrillOpening[]): ProblemEntry[] {
   const out: ProblemEntry[] = [];
-  for (const o of openings) {
+  for (const o of openings.map(trainedView)) {
     for (const c of o.cards.values()) {
       if (isProblem(c)) out.push({ openingId: o.id, openingName: o.name, nodeId: c.nodeId, fails: c.fails });
     }

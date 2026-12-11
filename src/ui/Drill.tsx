@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playBoardMove, sanToSquares } from '../core/chessutil';
-import { DrillSession, planDrill, repertoireAlternatives } from '../core/drill';
+import { DrillSession, planDrill } from '../core/drill';
+import type { MoveVerdict } from '../core/moveJudge';
 import type { DrillOpening, SessionSummary } from '../core/drill';
 import { useApp } from './app';
 import { Board } from './Board';
@@ -15,6 +16,7 @@ import type { PuzzleCardRow } from '../data/repositories';
 import { setSoundEnabled, sounds } from './sound';
 import { WhyPanel } from './Why';
 import type { WhyMove } from './Why';
+import { isGentle, judgeMove } from '../core/moveJudge';
 
 const AUTO_MOVE_MS = 260;
 
@@ -76,7 +78,7 @@ function NothingToDo({ onHome }: { onHome: () => void }) {
 
 function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?: () => void; onReload: () => void }) {
   const { session, openings } = loaded;
-  const { repos, t, go, bump, settings } = useApp();
+  const { repos, t, go, bump, settings, engine } = useApp();
   const [tick, setTick] = useState(0);
   const [phase, setPhase] = useState<Phase>('auto');
   const [fen, setFen] = useState(() => openings.get(session.plan.items[0]!.openingId)!.tree.startFen);
@@ -85,10 +87,8 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
   const [nonce, setNonce] = useState(0);
   const [arrow, setArrow] = useState<{ orig: string; dest: string } | undefined>();
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'bad' | 'info'; text: string } | undefined>();
-  /** Shown on the next question too: "Can you also play the other one?" */
-  const keepNote = useRef<{ kind: 'info'; text: string } | undefined>(undefined);
-  /** Moves of the user's repertoire in the position asked (1 = no badge). */
-  const [repertoireCount, setRepertoireCount] = useState(0);
+  /** True while the engine judges a move that is neither the chosen one nor set aside. */
+  const judging = useRef(false);
   /** The move the app expects in the question asked (for tests and screen readers). */
   const [expectedSan, setExpectedSan] = useState('');
   const [comment, setComment] = useState('');
@@ -140,9 +140,7 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
     }
     setFen(s.node.fenBefore);
     setArrow(undefined);
-    setFeedback(keepNote.current);
-    keepNote.current = undefined;
-    setRepertoireCount(repertoireAlternatives(o.tree, s.node.id).length);
+    setFeedback(undefined);
     setExpectedSan(s.node.san);
     setLastMove(undefined);
     if (!s.revealed) {
@@ -155,16 +153,26 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
   }, [tick]);
 
   const handleMove = useCallback(
-    (orig: string, dest: string) => {
+    async (orig: string, dest: string) => {
       const s = session.current();
-      if (s.kind !== 'ask') return;
+      if (s.kind !== 'ask' || judging.current) return;
       const played = playBoardMove(s.node.fenBefore, orig, dest);
       if (!played) {
         setNonce((n) => n + 1);
         return;
       }
       const elapsed = performance.now() - shownAt.current;
-      const out = session.answer(played.san, elapsed, Date.now());
+      // the engine is asked only about a move that is neither the chosen one nor set aside
+      let verdict: MoveVerdict = 'miss';
+      if (!s.revealed) {
+        judging.current = true;
+        try {
+          verdict = await judgeMove(engine, openings.get(s.openingId)!.tree, s.node.id, played);
+        } finally {
+          judging.current = false;
+        }
+      }
+      const out = session.answer(played.san, elapsed, Date.now(), isGentle(verdict));
       if (out.record) {
         const rec = out.record;
         saveQueue.current = saveQueue.current.then(() => repos.cards.saveReview(rec)).catch(() => undefined);
@@ -176,18 +184,20 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
         setLastMove([orig, dest]);
         setPath((p) => [...p, played.fen]);
         setArrow(undefined);
-        const text = out.alternative ? t('inRepertoire') : t('correct');
-        setFeedback({ kind: 'ok', text });
-        keepNote.current = out.more ? { kind: 'info', text: out.alternative ? `${t('inRepertoire')} ${t('playAlso')}` : t('playAlso') } : undefined;
+        setFeedback({ kind: 'ok', text: t('correct') });
         setPhase('auto'); // lock the board right away so no move can slip in before the next step is computed
         setTick((x) => x + 1);
+      } else if (out.gentle) {
+        // not the chosen move, but no miss: the same question again, with the chosen move named
+        setNonce((n) => n + 1);
+        setFen(s.node.fenBefore);
+        setFeedback({ kind: 'info', text: t('gentleChoice', { move: out.expected }) });
       } else {
         sounds.wrong();
         setNonce((n) => n + 1);
         setFen(s.node.fenBefore);
         const sq = sanToSquares(s.node.fenBefore, out.expected);
         if (sq) setArrow(sq);
-        keepNote.current = undefined;
         setFeedback({ kind: 'bad', text: t('notQuite', { move: out.expected }) });
         setPhase('revealed');
         setWrong((w) => w ?? { mine: { san: played.san, uci: played.uci, fen: played.fen }, nodeId: s.node.id, openingId: s.openingId, fenBefore: s.node.fenBefore, repertoire: { san: s.node.san, uci: s.node.uci } });
@@ -266,11 +276,6 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
         <div className="col-side">
           <div className="prompt" data-testid="drill-prompt" data-phase={phase} data-expected={phase === 'ask' ? expectedSan : ''}>
             {phase === 'ask' && <div className="lead">{t('yourTurn')}</div>}
-            {phase === 'ask' && repertoireCount > 1 && (
-              <div className="repertoire-count" data-testid="repertoire-count">
-                {t('repertoireCount', { n: repertoireCount })}
-              </div>
-            )}
             {phase === 'auto' && <div className="lead muted">{t('playingLine')}</div>}
             {feedback && (
               <div className={`feedback ${feedback.kind}`} role="status" data-testid="feedback">

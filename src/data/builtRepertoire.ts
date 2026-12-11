@@ -1,6 +1,7 @@
 import { branchNodes } from '../core/extend';
 import { toOpeningTree } from '../core/repertoireBuilder';
 import type { BuiltTree } from '../core/repertoireBuilder';
+import { chooseMove, trainableNodeIds } from '../core/repertoireChoice';
 import type { MoveNodeData, OpeningTree } from '../core/types';
 import type { Repos } from './repositories';
 
@@ -55,17 +56,25 @@ export async function extendOpening(repos: Repos, openingId: number, tree: Openi
   return added;
 }
 
-/** Make the user's move the repertoire move in a position ("Accept my move"). */
-/** Save the user's answer about a position: which move is main and which are trained (cards follow). */
-export async function applyRoles(repos: Repos, openingId: number, changes: { idx: number; main: boolean; trained: boolean }[], now: number): Promise<void> {
-  await repos.openings.setRoles(openingId, changes);
-  await repos.cards.ensureCards(openingId, changes.filter((c) => c.trained).map((c) => c.idx), now);
-  await repos.cards.dropCards(
+/**
+ * Choose the move the user plays in a position ("Clean up", or "Make this my move"). The others in that position are set
+ * aside, not deleted, and they keep their cards. The chosen move gets a card, so Drill asks for it.
+ */
+export async function chooseMoveIn(repos: Repos, openingId: number, tree: OpeningTree, key: string, uci: string, now: number): Promise<void> {
+  const { tree: next } = chooseMove(tree, key, uci);
+  // every user move's role is written, not only the changed ones: a tree read with a repaired choice is saved as repaired
+  const roles = next.nodes.filter((n) => n.isUserMove && n.parent !== null).map((n) => ({ idx: n.id, main: n.main !== false }));
+  await repos.openings.setChosen(openingId, roles);
+  // every user move that is now trained gets a card where it has none (the chosen line and below it)
+  const trained = trainableNodeIds(next);
+  await repos.cards.ensureCards(
     openingId,
-    changes.filter((c) => !c.trained).map((c) => c.idx),
+    next.nodes.filter((n) => n.isUserMove && n.parent !== null && trained.has(n.id)).map((n) => n.id),
+    now,
   );
 }
 
+/** Make the user's move the repertoire move in a position ("Accept my move"). */
 export async function acceptUserMove(
   repos: Repos,
   openingId: number,

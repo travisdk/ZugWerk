@@ -22,9 +22,14 @@ export function RepertoirePage() {
       title={t('repertoireTitle')}
       subtitle={t('repertoireSubtitle')}
       actions={
-        <button className="btn" onClick={() => go({ name: 'build' })} data-testid="build-from-repertoire">
-          {t('buildRepertoire')}
-        </button>
+        <>
+          <button className="btn" onClick={() => go({ name: 'cleanup' })} data-testid="cleanup-from-repertoire">
+            {t('cleanupButton')}
+          </button>
+          <button className="btn" onClick={() => go({ name: 'build' })} data-testid="build-from-repertoire">
+            {t('buildRepertoire')}
+          </button>
+        </>
       }
     >
       {(['white', 'black'] as Color[]).map((color) => {

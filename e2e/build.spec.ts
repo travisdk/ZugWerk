@@ -82,30 +82,19 @@ test('"Why is my move bad?" with the real chess engine in the browser', async ({
   await expect(page.getByTestId('why')).not.toContainText(/[+-]\d/);
 });
 
-test('a move that is also fine: say so honestly, and let the user accept it into the repertoire', async ({ page }) => {
+test('a move the engine calls fine: a gentle hint, the question stays, nothing is replaced', async ({ page }) => {
   await mockEngine(page, {
     byFen: {
       [AFTER('e4 e5 Nf3 Nc6 Bb5')]: { cp: -20, pv: ['a7a6'] },
-      [AFTER('e4 e5 Nf3 Nc6 Bc4')]: { cp: -15, pv: ['g8f6', 'd2d3'] },
+      [AFTER('e4 e5 Nf3 Nc6 Bd3')]: { cp: -15, pv: ['g8f6', 'd2d3'] },
     },
   });
   await startRuyDrill(page);
-  await playMove(page, 'drill-board', 'f1', 'c4');
-  await page.getByTestId('why-btn').click();
-  await expect(page.getByTestId('why-fine')).toHaveText('Your move is also fine, but your repertoire uses Bb5.', { timeout: 15_000 });
-  await expect(page.getByTestId('why-reasons')).toHaveCount(0);
-  await page.screenshot({ path: 'docs/screenshots/10-why-move-is-fine.png' });
-
-  await page.getByTestId('why-accept').click();
-  await expect(page.getByTestId('why')).toContainText('Done. Your repertoire now uses Bc4 here.');
-  const sans = await page.evaluate(async () => {
-    const z = (window as unknown as { __zugwerk: { repos: { openings: { list: () => Promise<{ id: number; color: string }[]>; getTree: (id: number, c: string) => Promise<{ nodes: { san: string }[] }> } } } }).__zugwerk;
-    const row = (await z.repos.openings.list())[0]!;
-    return (await z.repos.openings.getTree(row.id, row.color)).nodes.map((n) => n.san).filter(Boolean);
-  });
-  expect(sans).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']); // Bb5 and what followed it are replaced
-  // the drill carries on with what is left
-  await expect(page.getByTestId('drill-prompt').or(page.getByTestId('summary')).or(page.getByText('Nothing to practise'))).toBeVisible({ timeout: 15_000 });
+  // Bb5 is the chosen move (first in the study). Bd3 is neither chosen nor set aside, and the engine says it is fine: gentle.
+  await playMove(page, 'drill-board', 'f1', 'd3');
+  await expect(page.getByTestId('feedback')).toContainText('Good move, but your choice here is Bb5.');
+  await expect(page.getByTestId('why-btn')).toHaveCount(0);
+  await expect(page.getByTestId('drill-prompt')).toHaveAttribute('data-phase', 'ask');
 });
 
 // ---------------------------------------------------------------- the repertoire builder and gap finder

@@ -9,6 +9,7 @@ import { canImport, chapterEndFen, importCandidates, prepareCandidates } from '.
 import type { ImportCandidate } from '../data/importer';
 import { useApp } from './app';
 import { Page } from './components';
+import { ImportNotice } from './ImportNotice';
 import { SideChoice } from './color';
 import { ExtensionBox, loadSuggestion, useSuggestion } from './extendUi';
 
@@ -30,6 +31,7 @@ export function AddPage({ prefill }: { prefill?: string }) {
   const [name, setName] = useState('');
   const [followAsk, setFollowAsk] = useState<{ author: string; next: number } | undefined>();
   const [receipt, setReceipt] = useState<{ next: number; row: UserOpeningRow; tree: OpeningTree; nodeId: number } | undefined>();
+  const [notice, setNotice] = useState<{ next: number; count: number } | undefined>();
   const seq = useRef(0);
 
   useEffect(() => {
@@ -87,7 +89,7 @@ export function AddPage({ prefill }: { prefill?: string }) {
 
   async function add() {
     if (!loaded || chosen.length === 0) return;
-    const { ids } = await importCandidates(
+    const { ids, alternatives } = await importCandidates(
       repos,
       loaded.candidates,
       { kind: loaded.kind, studyId: loaded.studyId, studyTitle: loaded.studyTitle, author: loaded.author, name: name || undefined },
@@ -96,7 +98,15 @@ export function AddPage({ prefill }: { prefill?: string }) {
     bump();
     const next = ids[0];
     if (next === undefined) return;
-    // a short line, or one that ends where real games go on, gets an offer to build on before the user moves on
+    if (alternatives > 0) {
+      setNotice({ next, count: alternatives });
+      return;
+    }
+    await afterImport(next);
+  }
+
+  /** A short line, or one that ends where real games go on, gets an offer to build on before the user moves on. */
+  async function afterImport(next: number) {
     const offer = await offerFor(next);
     if (offer) setReceipt({ next, ...offer });
     else await proceed(next);
@@ -127,6 +137,22 @@ export function AddPage({ prefill }: { prefill?: string }) {
     } catch {
       return undefined;
     }
+  }
+
+  if (notice) {
+    return (
+      <Page title={t('receiptTitle')}>
+        <ImportNotice
+          count={notice.count}
+          onContinue={() => {
+            const next = notice.next;
+            setNotice(undefined);
+            void afterImport(next);
+          }}
+          onCleanUp={() => go({ name: 'cleanup', id: notice.next })}
+        />
+      </Page>
+    );
   }
 
   if (receipt) {

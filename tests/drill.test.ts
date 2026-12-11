@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DrillSession, findProblems, isDueToday, planDrill, repertoireAlternatives } from '../src/core/drill';
+import { DrillSession, findProblems, isDueToday, planDrill, setAsideMoves } from '../src/core/drill';
 import type { DrillCard, DrillOpening } from '../src/core/drill';
 import { treeFromPgn } from '../src/core/pgn';
 import { newCardState, reviewCard } from '../src/core/srs';
@@ -222,15 +222,16 @@ describe('problem children', () => {
   });
 });
 
-describe('repertoire alternatives in drill', () => {
-  // Both Bc4 and Bb5 are the user's moves after 2...Nc6, so either one is right there.
-  function setup(dueSans: string[], untrained: string[] = []) {
+describe('the chosen move in drill', () => {
+  // Bc4 is the chosen move after 2...Nc6. Bb5 is set aside in the tests that say so.
+  function setup(dueSans: string[], opts: { setAside?: string[]; untrained?: string[] } = {}) {
     const o = makeOpening();
-    for (const san of untrained) o.cards.delete(idOf(o, san));
+    for (const san of opts.setAside ?? []) o.tree.nodes[idOf(o, san)]!.main = false;
+    for (const san of opts.untrained ?? []) o.cards.delete(idOf(o, san));
     for (const c of o.cards.values()) c.state = { ...c.state, due: NOW + 99 * DAY, reps: 1, state: 2 };
     for (const san of dueSans) makeDue(o, san);
     const plan = planDrill([o], { now: NOW, newPerDay: 0, newDoneToday: 0 });
-    return { o, s: new DrillSession(plan, new Map([[o.id, o]]), 0.9) };
+    return { o, plan, s: new DrillSession(plan, new Map([[o.id, o]]), 0.9) };
   }
   function playToBishop(s: DrillSession) {
     // e4 e5 Nf3 Nc6 are auto or answered; drive the session to the question at 3.
@@ -247,57 +248,61 @@ describe('repertoire alternatives in drill', () => {
     return undefined;
   }
 
-  it('lists every user move in the same position, not the opponent moves', () => {
-    const { o } = setup([]);
-    const bc4 = idOf(o, 'Bc4');
-    const sans = repertoireAlternatives(o.tree, bc4).map((n) => n.san).sort();
-    expect(sans).toEqual(['Bb5', 'Bc4']);
-    expect(repertoireAlternatives(o.tree, idOf(o, 'Nf3'))).toHaveLength(1);
+  it('lists the user moves set aside in the same position, not the chosen one or the opponent moves', () => {
+    const { o } = setup([], { setAside: ['Bb5'] });
+    expect(setAsideMoves(o.tree, idOf(o, 'Bc4')).map((n) => n.san)).toEqual(['Bb5']);
+    expect(setAsideMoves(o.tree, idOf(o, 'Nf3'))).toHaveLength(0);
   });
 
-  it('a right move from the repertoire counts as right, and the expected card is left alone', () => {
-    const { o, s } = setup(['Bc4']);
-    const bc4Before = { ...o.cards.get(idOf(o, 'Bc4'))!.state };
-    const q = playToBishop(s);
-    expect(q && q.node.san).toBe('Bc4');
-    const out = s.answer('Bb5', 1500, NOW);
+  it('a set-aside move, and every line below it, is not asked', () => {
+    // Bc4 and c3 (on the chosen line) are due; Bb5 and Ba4 (below the set-aside move) are due too, but not asked
+    const { o, plan } = setup(['Bc4', 'c3', 'Bb5', 'Ba4'], { setAside: ['Bb5'] });
+    const asked = plan.items.flatMap((it) => [...it.ask]);
+    expect(asked).toContain(idOf(o, 'Bc4'));
+    expect(asked).toContain(idOf(o, 'c3'));
+    expect(asked).not.toContain(idOf(o, 'Bb5'));
+    expect(asked).not.toContain(idOf(o, 'Ba4'));
+  });
+
+  it('the chosen move is right and gets the grade', () => {
+    const { o, s } = setup(['Bc4'], { setAside: ['Bb5'] });
+    expect(playToBishop(s)?.node.san).toBe('Bc4');
+    const out = s.answer('Bc4', 1500, NOW);
     expect(out.correct).toBe(true);
-    expect(out.alternative).toBe(true);
-    expect(out.record?.nodeId).toBe(idOf(o, 'Bb5'));
-    expect(out.expected).toBe('Bc4');
-    // Bc4 is still due, so it is asked next at the same position
-    expect(out.more).toBe(true);
-    const next = s.current();
-    expect(next.kind === 'ask' && next.node.san).toBe('Bc4');
-    expect(o.cards.get(idOf(o, 'Bc4'))!.state).toEqual(bc4Before);
+    expect(out.gentle).toBeUndefined();
+    expect(out.record?.nodeId).toBe(idOf(o, 'Bc4'));
   });
 
-  it('asks the other due repertoire move next, then continues the line with the move played first', () => {
-    const { o, s } = setup(['Bc4']);
+  it('playing a set-aside move is gentle: nothing is graded or revealed, and the chosen move is asked for again', () => {
+    const { o, s } = setup(['Bc4'], { setAside: ['Bb5'] });
+    const before = { ...o.cards.get(idOf(o, 'Bc4'))!.state };
+    playToBishop(s);
+    const out = s.answer('Bb5', 1500, NOW);
+    expect(out).toMatchObject({ correct: false, gentle: true, expected: 'Bc4' });
+    expect(out.record).toBeUndefined();
+    const still = s.current();
+    expect(still.kind === 'ask' && still.revealed).toBe(false);
+    expect(still.kind === 'ask' && still.node.san).toBe('Bc4');
+    expect(o.cards.get(idOf(o, 'Bc4'))!.state).toEqual(before);
+    expect(s.summary().records).toHaveLength(0);
+  });
+
+  it('a move the engine judges fine is gentle as well, and not a hard miss', () => {
+    const { s } = setup(['Bc4'], { setAside: ['Bb5'] });
+    playToBishop(s);
+    const out = s.answer('Bd3', 1000, NOW, true);
+    expect(out).toMatchObject({ correct: false, gentle: true, expected: 'Bc4' });
+    expect(s.summary().records).toHaveLength(0);
+  });
+
+  it('after a gentle answer, the chosen move is graded as usual', () => {
+    const { o, s } = setup(['Bc4'], { setAside: ['Bb5'] });
     playToBishop(s);
     s.answer('Bb5', 1500, NOW);
-    expect(s.current()).toMatchObject({ kind: 'ask' });
-    const second = s.answer('Bc4', 1500, NOW);
-    expect(second.correct).toBe(true);
-    expect(second.alternative).toBe(false);
-    expect(second.more).toBe(false);
-    // the line goes on with Bb5 (played first); nothing else is due on it, so the line ends there
-    const step = s.current();
-    expect(step.kind).toBe('auto');
-    expect(step.kind === 'auto' && step.node.san).toBe('Bb5');
-    s.advanceAuto();
-    expect(s.current().kind).toBe('done');
-    expect(s.summary().records.map((r) => r.nodeId).sort()).toEqual([idOf(o, 'Bb5'), idOf(o, 'Bc4')].sort());
-  });
-
-  it('a repertoire move without its own card is accepted without a grade', () => {
-    const { o, s } = setup(['Bc4'], ['Bb5']);
-    playToBishop(s);
-    const out = s.answer('Bb5', 1500, NOW);
+    const out = s.answer('Bc4', 1500, NOW);
     expect(out.correct).toBe(true);
-    expect(out.alternative).toBe(true);
-    expect(out.record).toBeUndefined();
-    expect(o.cards.has(idOf(o, 'Bb5'))).toBe(false);
+    expect(out.record?.nodeId).toBe(idOf(o, 'Bc4'));
+    expect(out.record?.wrongAttempts).toBe(0);
   });
 
   it('a move outside the repertoire is still wrong', () => {
@@ -305,16 +310,16 @@ describe('repertoire alternatives in drill', () => {
     playToBishop(s);
     const out = s.answer('Bd3', 1000, NOW);
     expect(out.correct).toBe(false);
+    expect(out.gentle).toBeUndefined();
     expect(out.expected).toBe('Bc4');
     expect(out.record?.rating).toBe('again');
   });
 
-  it('a second question at the position is only asked when the other move is due', () => {
+  it('with no set-aside move the other user moves of the position are not right answers', () => {
     const { s } = setup(['Bc4']);
     playToBishop(s);
-    // Bb5 is not due, so after the first right answer nothing more is asked here
-    const out = s.answer('Bc4', 1000, NOW);
-    expect(out.correct).toBe(true);
-    expect(out.more).toBe(false);
+    // Bb5 is not set aside in this setup, but only the chosen move (the first) is asked and right
+    const out = s.answer('Bb5', 1000, NOW);
+    expect(out.correct).toBe(false);
   });
 });

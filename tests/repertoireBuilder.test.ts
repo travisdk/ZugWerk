@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Cancelled } from '../src/core/explorer';
 import { MIN_BRANCH_PROBABILITY, RepertoireBuilder, countUserMoves, numberedMoves, playSanNode, preparedness, rankCandidates, removeBranch, toOpeningTree } from '../src/core/repertoireBuilder';
 import type { BuildParams, BuiltNode, BuiltTree } from '../src/core/repertoireBuilder';
-import { buildTree } from '../src/core/pgn';
+import { buildTree, treeFromPgn } from '../src/core/pgn';
+import { chooseMove, positionKey } from '../src/core/repertoireChoice';
+import { turnOf } from '../src/core/chessutil';
 import { parsePgn } from 'chessops/pgn';
 import { START, fenAfter, flatEngine, mockExplorer, stat } from './mockExplorer';
 import type { ExplorerTable } from './mockExplorer';
@@ -265,5 +267,40 @@ describe('helpers', () => {
     const castle = playSanNode('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1', 'O-O')!;
     expect(castle.engineUci).toBe('e1g1');
     expect(castle.uci).toBe('e1h1');
+  });
+});
+
+describe('one move for the user per position', () => {
+  const STUDY = 'e4 e5 Nf3 Nc6';
+  // the masters prefer 3.Bc4, the study has 3.Bb5 chosen (and Bc4 set aside)
+  const table: ExplorerTable = {
+    masters: { [STUDY]: [stat('Bc4', 500), stat('Bb5', 100)], [`${STUDY} Bb5`]: [stat('a6', 300)], [`${STUDY} Bc4`]: [stat('Bc5', 300)] },
+    lichess: { [STUDY]: [stat('Bc4', 500), stat('Bb5', 100)] },
+    tail: 0,
+  } as ExplorerTable;
+
+  it('builds with the move the user has chosen in the study, not the one the masters prefer', async () => {
+    const parsed = treeFromPgn(`[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 ( 3. Bb5 a6 ) 3... Bc5 *\n`, 'white')!;
+    const key = positionKey(fenAfter(STUDY));
+    const { tree: study } = chooseMove(parsed, key, 'f1b5');
+    const b = new RepertoireBuilder({ explorer: mockExplorer(table).client, engine: flatEngine() });
+    const tree = await b.build(base({ prefix: STUDY.split(' '), startFen: fenAfter(STUDY), maxUserMoves: 2, base: study }));
+    expect(find(tree, `${STUDY} Bb5`).isUserMove).toBe(true);
+    expect(tree.nodes.some((n) => n.san === 'Bc4')).toBe(false);
+  });
+
+  it('a user move is never followed by a second one of the user in the same position', async () => {
+    const b = new RepertoireBuilder({ explorer: mockExplorer({ ...table, tail: 0 }).client, engine: flatEngine() });
+    const tree = await b.build(base({ maxUserMoves: 3 }));
+    const byKey = new Map<string, Set<string>>();
+    for (const n of tree.nodes) {
+      if (!n.isUserMove || n.parent === null) continue;
+      byKey.set(positionKey(n.fenBefore), (byKey.get(positionKey(n.fenBefore)) ?? new Set()).add(n.uci));
+    }
+    for (const ucis of byKey.values()) expect(ucis.size).toBe(1);
+    // where the user is to move there is one move; the opponent's turn may branch
+    for (const n of tree.nodes) {
+      if (turnOf(n.fen) === 'white') expect(n.children.length).toBeLessThanOrEqual(1);
+    }
   });
 });

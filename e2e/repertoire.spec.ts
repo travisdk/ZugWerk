@@ -5,7 +5,7 @@ import type { Locator, Page } from '@playwright/test';
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { makeSquare, makeUci, parseUci } from 'chessops/util';
-import { mockNetwork, playExpected, playMove } from './helpers';
+import { continueAfterImport, mockNetwork, playExpected, playMove } from './helpers';
 import type { PuzzleFile } from '../src/core/puzzleData';
 
 test.beforeEach(async ({ page }) => {
@@ -65,6 +65,7 @@ test('choose Black with the picker, see it under Black, switch colour with a con
   await expect(page.getByTestId('color-black')).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByTestId('learn-this').first().click();
+  await continueAfterImport(page);
   await expect(page.getByTestId('learn-board')).toBeVisible();
 
   await page.getByTestId('nav-repertoire').click();
@@ -98,6 +99,7 @@ test('"Learn" uses the chosen colour, even for a chapter written for the other s
   await openCaroAdvance(page);
   await page.getByTestId('color-white').click();
   await page.getByTestId('learn-this').first().click();
+  await continueAfterImport(page);
   await expect(page.getByTestId('learn-board')).toBeVisible();
   await page.getByTestId('nav-repertoire').click();
   await expect(page.getByTestId('rep-white').getByTestId('opening-card')).toHaveCount(1);
@@ -121,6 +123,7 @@ test('"About this position" from Wikibooks on the opening page and in Learn mode
   await page.getByTestId('nav-home').click();
   await openCaroAdvance(page);
   await page.getByTestId('learn-this').first().click();
+  await continueAfterImport(page);
   await expect(page.getByTestId('learn-board')).toBeVisible();
   await playExpected(page, 'black'); // the app plays 1. e4, I play 1... c6
   await expect(page.getByTestId('comment')).toContainText('The Caro-Kann.');
