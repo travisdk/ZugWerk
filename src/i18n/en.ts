@@ -8,6 +8,7 @@ export const en = {
   home: 'Home',
   back: 'Back',
   closeWindow: 'Close window',
+  minimizeWindow: 'Minimize window',
   close: 'Close',
   cancel: 'Cancel',
   done: 'Done',

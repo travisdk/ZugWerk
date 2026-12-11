@@ -8,6 +8,7 @@ export const da: Partial<Record<keyof typeof en, string>> = {
   home: 'Forside',
   back: 'Tilbage',
   closeWindow: 'Luk vinduet',
+  minimizeWindow: 'Minimer vinduet',
   close: 'Luk',
   cancel: 'Annuller',
   done: 'Færdig',
