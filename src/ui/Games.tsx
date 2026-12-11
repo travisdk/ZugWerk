@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { GAMES_TABS, tabToOpen } from '../core/importChoice';
+import type { GamesTab } from '../core/importChoice';
 import { NO_FILTER, filterGames, levelsIn, pgnFileName, sortGames, userOutcome } from '../core/gameRecord';
 import type { GameFilter, GameType, UserOutcome } from '../core/gameRecord';
 import { countPgnMoves } from '../core/gameViewer';
@@ -24,7 +26,42 @@ export function saveTextFile(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function GamesPage() {
+const TAB_KEY: Record<GamesTab, Key> = { mine: 'gamesTabMine', starred: 'gamesTabStarred', collection: 'gamesTabCollection' };
+
+/** Games: three tabs. Only the chosen one is shown, and the one chosen last is remembered. */
+export function GamesPage({ tab }: { tab?: GamesTab }) {
+  const { t, settings, setSetting } = useApp();
+  const [current, setCurrent] = useState<GamesTab>(() => tabToOpen(tab, settings.gamesTab));
+  const choose = (next: GamesTab) => {
+    setCurrent(next);
+    void setSetting('gamesTab', next);
+  };
+  return (
+    <Page title={t('navGames')} subtitle={t('gamesPageSub')}>
+      <div className="tabs" role="tablist" aria-label={t('gamesTabsLabel')}>
+        {GAMES_TABS.map((k) => (
+          <button
+            key={k}
+            role="tab"
+            id={`games-tab-${k}`}
+            aria-selected={current === k}
+            aria-controls="games-panel"
+            className={`tab ${current === k ? 'on' : ''}`}
+            onClick={() => choose(k)}
+            data-testid={`games-tab-${k}`}
+          >
+            {t(TAB_KEY[k])}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id="games-panel" aria-labelledby={`games-tab-${current}`} data-testid="games-panel" data-tab={current}>
+        {current === 'mine' ? <MyGames /> : current === 'starred' ? <StarredMastersSection /> : <LibrarySection />}
+      </div>
+    </Page>
+  );
+}
+
+function MyGames() {
   const { repos, t, go, bump, version } = useApp();
   const games = useAsync(() => repos.games.list(), [version]);
   const [filter, setFilter] = useState<GameFilter>(NO_FILTER);
@@ -38,7 +75,8 @@ export function GamesPage() {
   const set = (patch: Partial<GameFilter>) => setFilter((f) => ({ ...f, ...patch }));
 
   return (
-    <Page title={t('myGames')} subtitle={t('gamesSub')}>
+    <>
+      <p className="muted">{t('gamesSub')}</p>
       <section aria-labelledby="gf-h" className="games-filters">
         <h2 id="gf-h" className="sr-only">{t('gamesFilters')}</h2>
         <label>
@@ -104,7 +142,7 @@ export function GamesPage() {
       </section>
 
       {games.data === undefined ? null : all.length === 0 ? (
-        <Empty>{t('noGames')}</Empty>
+        <Empty>{t('gamesEmptyMine')}</Empty>
       ) : shown.length === 0 ? (
         <Empty>{t('gamesNoneMatch')}</Empty>
       ) : (
@@ -171,9 +209,7 @@ export function GamesPage() {
           })}
         </ul>
       )}
-      <StarredMastersSection />
-      <LibrarySection />
-    </Page>
+    </>
   );
 }
 

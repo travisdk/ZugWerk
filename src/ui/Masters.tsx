@@ -4,6 +4,7 @@ import type { MasterGameRef } from '../core/lichess';
 import { loadMasterPgn, mastersNeedLogin, mastersQuery, playerLine, resultOf, startNodeFor, summarizeGame } from '../core/masters';
 import { parseViewGame } from '../core/gameViewer';
 import type { StarredMaster } from '../data/repositories';
+import type { Color } from '../core/types';
 import { GameReplay } from './GameView';
 import { useApp } from './app';
 import { Page } from './components';
@@ -129,7 +130,7 @@ export function MastersPage({ fen }: { fen: string }) {
 }
 
 /** One master game, replayed from the position it reached (or from the start). */
-export function MasterGamePage({ id, fen }: { id: string; fen?: string }) {
+export function MasterGamePage({ id, fen, color = 'white', modelLine }: { id: string; fen?: string; color?: Color; modelLine?: boolean }) {
   const { t, repos, api, go, version, bump } = useApp();
   const row = useAsync(() => loadMasterPgn(repos.starredMasters, api, id), [id, version]);
   if (row.error !== undefined) {
@@ -154,9 +155,12 @@ export function MasterGamePage({ id, fen }: { id: string; fen?: string }) {
   }
   const start = fen ? startNodeFor(game, fen) : 0;
   const pgn = row.data.pgn;
+  // from the model games of a line: the move where the game left the line is marked (none when the game ends there)
+  const startNode = game.nodes[start]!;
+  const leftAt = modelLine && start > 0 && startNode.children.length > 0 ? startNode.ply + 1 : null;
   return (
     <>
-      {fen && (
+      {fen && !modelLine && (
         <div className="row-actions">
           <button className="btn ghost small" onClick={() => go({ name: 'masters', fen })} data-testid="master-back">
             {t('mastersBack')}
@@ -164,8 +168,9 @@ export function MasterGamePage({ id, fen }: { id: string; fen?: string }) {
         </div>
       )}
       <GameReplay
-        row={{ pgn, color: 'white', result: '*', opening: '', deviationPly: null }}
+        row={{ pgn, color, result: '*', opening: '', deviationPly: leftAt }}
         startNode={start}
+        leftNote={modelLine ? t('modelLeftHere') : undefined}
         extra={<StarToggle id={id} starred={row.data.starred} onChange={bump} getPgn={async () => pgn} />}
       />
     </>

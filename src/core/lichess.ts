@@ -88,6 +88,10 @@ export interface MasterGameRef {
 
 export interface ExplorerResult {
   total: number;
+  /** The games of the position by result (white wins, draws, black wins); they add up to `total`. */
+  white: number;
+  draws: number;
+  black: number;
   moves: ExplorerMove[];
   topGames: MasterGameRef[];
 }
@@ -250,5 +254,6 @@ export function parseExplorer(json: string): ExplorerResult {
     black: m.black,
     total: m.white + m.draws + m.black,
   }));
-  return { total: (j.white ?? 0) + (j.draws ?? 0) + (j.black ?? 0), moves, topGames };
+  const [white, draws, black] = [j.white ?? 0, j.draws ?? 0, j.black ?? 0];
+  return { total: white + draws + black, white, draws, black, moves, topGames };
 }

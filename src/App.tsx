@@ -171,6 +171,7 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
             {nav('repertoire', t('navRepertoire'))}
             {nav('analysis', t('navAnalysis'))}
             {nav('play', t('navPlay'))}
+            {nav('games', t('navGames'))}
             {nav('add', t('navAdd'))}
             {nav('problems', t('navProblems'))}
             {nav('settings', t('navSettings'))}

@@ -38,7 +38,7 @@ export function GameViewPage({ id }: { id: number }) {
 export type ReplayRow = Pick<PlayedGameRow, 'pgn' | 'color' | 'result' | 'opening' | 'deviationPly'>;
 
 /** A game replayed from its PGN. `startNode` is where the replay starts (a node of the game); `extra` adds buttons. */
-export function GameReplay({ row, startNode = 0, extra }: { row: ReplayRow; startNode?: number; extra?: ReactNode }) {
+export function GameReplay({ row, startNode = 0, extra, leftNote }: { row: ReplayRow; startNode?: number; extra?: ReactNode; leftNote?: string }) {
   const { t } = useApp();
   const game = useMemo(() => parseViewGame(row.pgn), [row.pgn]);
   if (!game) {
@@ -50,10 +50,10 @@ export function GameReplay({ row, startNode = 0, extra }: { row: ReplayRow; star
       </Page>
     );
   }
-  return <Replay game={game} row={row} startNode={startNode} extra={extra} />;
+  return <Replay game={game} row={row} startNode={startNode} extra={extra} leftNote={leftNote} />;
 }
 
-function Replay({ game, row, startNode, extra }: { game: ViewGame; row: ReplayRow; startNode: number; extra?: ReactNode }) {
+function Replay({ game, row, startNode, extra, leftNote }: { game: ViewGame; row: ReplayRow; startNode: number; extra?: ReactNode; leftNote?: string }) {
   const { t, go, settings } = useApp();
   const [cursor, setCursor] = useState(startNode);
   const colRef = useRef<HTMLDivElement>(null);
@@ -154,7 +154,7 @@ function Replay({ game, row, startNode, extra }: { game: ViewGame; row: ReplayRo
           <YouAreIn fens={fens} />
           {leftHere && (
             <p className="deviation-note" role="status" data-testid="left-repertoire-here">
-              {node.by === row.color ? t('leftHereYou') : t('leftHereOpponent')}
+              {leftNote ?? (node.by === row.color ? t('leftHereYou') : t('leftHereOpponent'))}
             </p>
           )}
           {node.comment && (

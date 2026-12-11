@@ -31,6 +31,8 @@ import { introForLine, whyForMove } from '../core/explain';
 import { loadWikiIndex } from '../data/wikibooks';
 import type { WikiIndex } from '../core/wikibooks';
 import { teaser } from '../core/sentences';
+import { modelLineOf } from '../core/modelGames';
+import { ModelGamesPanel } from './ModelGames';
 
 interface LearnData {
   row: UserOpeningRow;
@@ -105,6 +107,7 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
   const [addedNow, setAddedNow] = useState<number | null>(null);
   const [learnedLines, setLearnedLines] = useState(data.learned);
   const [meetNote, setMeetNote] = useState(false);
+  const [showModel, setShowModel] = useState(false);
   const marking = useRef(false);
   const flip = useFlip(row.color);
   const [wiki, setWiki] = useState<WikiIndex | undefined>();
@@ -119,6 +122,8 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
   setSoundEnabled(settings.sound);
   const line = lines[lineIdx];
   const nodes = useMemo(() => line?.nodes ?? [], [line]);
+  // the model games are looked up only when asked for, for the line that is open
+  useEffect(() => setShowModel(false), [lineIdx]);
   const moves = useMemo(() => nodes.map((n) => ({ san: tree.nodes[n]!.san, isUser: tree.nodes[n]!.isUserMove })), [nodes, tree]);
   const flowRef = useRef(flow);
   flowRef.current = flow;
@@ -375,10 +380,11 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
               {addedNow !== null && addedNow > 0 && <span> {t('cardsAdded', { n: addedNow })}</span>}
               {learnedLines.size >= lines.length && ext.state.kind === 'idle' && !ext.loading && <div>{t('allLinesDone')}</div>}
               <div className="row-actions">
-                <button className="btn ghost small" onClick={() => go({ name: 'masters', fen: tree.nodes[nodes.at(-1)!]!.fen })} data-testid="learn-masters">
+                <button className="btn ghost small" onClick={() => setShowModel((v) => !v)} aria-expanded={showModel} data-testid="learn-masters">
                   {t('learnMasters')}
                 </button>
               </div>
+              {showModel && <ModelGamesPanel line={modelLineOf(tree, nodes)} color={row.color} />}
             </div>
           )}
           {done && <ExtensionBox state={ext.state} row={row} tree={tree} onBuild={(n) => go({ name: 'extend', id, node: n })} onDismiss={ext.dismiss} onStop={() => void ext.stop()} />}

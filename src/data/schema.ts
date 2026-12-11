@@ -241,6 +241,11 @@ export const MIGRATIONS: string[][] = [
     `CREATE TABLE IF NOT EXISTS pgn_position (fen TEXT NOT NULL, game_id INTEGER NOT NULL, PRIMARY KEY (fen, game_id))`,
     `CREATE INDEX IF NOT EXISTS pgn_position_game ON pgn_position (game_id)`,
   ],
+  // model games per line: the master games that followed a line longest (references and the counted result, not PGN)
+  [
+    `CREATE TABLE IF NOT EXISTS model_games (
+      key TEXT PRIMARY KEY, color TEXT NOT NULL, result TEXT NOT NULL, fetched_at INTEGER NOT NULL)`,
+  ],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {

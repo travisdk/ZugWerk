@@ -23,6 +23,8 @@ import { BoardBar, useFlip } from './color';
 import { CoverageSection } from './extendUi';
 import { OpeningConflicts } from './CleanUp';
 import { PositionActions } from './PositionActions';
+import { modelLineOf } from '../core/modelGames';
+import { ModelGamesPanel } from './ModelGames';
 
 /** One opening with its three phases: Learn, Drill, Play (later). */
 export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boolean }) {
@@ -30,6 +32,8 @@ export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boo
   const [confirming, setConfirming] = useState(false);
   const [switching, setSwitching] = useState(switchColor ?? false);
   const [duplicate, setDuplicate] = useState(false);
+  // the line whose model games are open (looked up only when opened)
+  const [modelOpen, setModelOpen] = useState<number | undefined>();
   const { data } = useAsync(async () => {
     const row = await repos.openings.get(id);
     if (!row) return undefined;
@@ -116,11 +120,15 @@ export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boo
             <h3>{t('linesHeading')}</h3>
             <ul className="line-status-list">
               {data.lines.map((l, i) => (
-                <li key={i}>
+                <li key={i} data-testid="line-item">
                   <span>{t('lineOf', { a: i + 1, b: data.lines.length })}</span>
                   <span className={`pill line-${l.status}`} data-status={l.status}>
                     {t(LINE_STATUS_KEY[l.status])}
                   </span>
+                  <button className="link-button" onClick={() => setModelOpen(modelOpen === i ? undefined : i)} aria-expanded={modelOpen === i} data-testid="line-model">
+                    {t('modelTitle')}
+                  </button>
+                  {modelOpen === i && <ModelGamesPanel line={modelLineOf(tree, l.nodes)} color={row.color} />}
                 </li>
               ))}
             </ul>

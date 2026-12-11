@@ -14,6 +14,8 @@ import { parseUcis } from '../core/gameRecord';
 import type { GameStatus, GameType, SavedResult } from '../core/gameRecord';
 import { LEARN_PASSES_DEFAULT } from '../core/learnFlow';
 import type { Passes } from '../core/learnFlow';
+import type { ModelGamesResult, ModelGamesStore } from '../core/modelGames';
+import type { GamesTab } from '../core/importChoice';
 
 // ---------------------------------------------------------------- settings
 
@@ -41,6 +43,8 @@ export interface Settings {
   levelChosen: boolean;
   /** Rounds per line in Learn: 1 (with the arrow), 2 (the second from memory) or 3 (the third from the start). */
   learnPasses: Passes;
+  /** The tab of the Games screen the user looked at last. */
+  gamesTab: GamesTab;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -59,6 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   buildCoverage: 'normal',
   levelChosen: false,
   learnPasses: LEARN_PASSES_DEFAULT,
+  gamesTab: 'mine',
 };
 
 export class SettingsRepo {
@@ -919,6 +924,26 @@ export class ExplorerCacheRepo {
   }
 }
 
+/** The model games found for a line, kept so that Lichess is not asked again every time the line is opened. */
+export class ModelGamesRepo implements ModelGamesStore {
+  constructor(private db: SqlDriver) {}
+  async get(key: string): Promise<{ result: ModelGamesResult; fetchedAt: number } | undefined> {
+    const r = (await this.db.select<{ result: string; fetched_at: number }>(`SELECT result, fetched_at FROM model_games WHERE key = ?`, [key]))[0];
+    if (!r) return undefined;
+    try {
+      return { result: JSON.parse(r.result) as ModelGamesResult, fetchedAt: r.fetched_at };
+    } catch {
+      return undefined;
+    }
+  }
+  async put(key: string, color: Color, result: ModelGamesResult, now: number): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO model_games (key, color, result, fetched_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET color = excluded.color, result = excluded.result, fetched_at = excluded.fetched_at`,
+      [key, color, JSON.stringify(result), now],
+    );
+  }
+}
+
 /** Positions where the user's line stops on purpose, and the stored share of games an opening covers. */
 export class ExtendRepo {
   constructor(private db: SqlDriver) {}
@@ -1276,6 +1301,7 @@ export class Repos {
   readonly games: GameRepo;
   readonly starredMasters: StarredMasterRepo;
   readonly library: LibraryRepo;
+  readonly modelGames: ModelGamesRepo;
   constructor(readonly db: SqlDriver) {
     this.settings = new SettingsRepo(db);
     this.studies = new StudyRepo(db);
@@ -1289,5 +1315,6 @@ export class Repos {
     this.games = new GameRepo(db);
     this.starredMasters = new StarredMasterRepo(db);
     this.library = new LibraryRepo(db);
+    this.modelGames = new ModelGamesRepo(db);
   }
 }

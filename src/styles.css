@@ -436,7 +436,11 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .cleanup-options { list-style: none; margin: 0; padding: 0; }
 .cleanup-options li { margin: 0.5rem 0; display: flex; align-items: center; gap: 0.5rem; }
 .line-status-list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.3rem; }
-.line-status-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }
+.line-status-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem; }
+.line-status-list .model-games { flex-basis: 100%; }
+.model-games { background: var(--surface-2); border-radius: 12px; padding: 0.6rem 1rem; margin: 0.4rem 0; }
+.model-games h3 { margin: 0 0 0.3rem; }
+.model-games p { margin: 0.25rem 0; }
 .pill.line-stuck { background: #fbe9e4; color: #8a2e14; }
 .pill.line-known { background: var(--accent-soft); color: var(--accent-strong); }
 .drill-context { margin: 0.4rem 0 0; }
@@ -454,3 +458,11 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .library-search input { min-width: 9rem; }
 .library { display: grid; gap: 0.6rem; margin-top: 1.4rem; }
 .library-imports li { justify-content: space-between; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0 1rem; border-bottom: 1px solid var(--line, #e3e1dc); }
+.tab { background: none; border: 0; border-bottom: 3px solid transparent; padding: 0.5rem 0.9rem; font: inherit; color: inherit; cursor: pointer; }
+.tab.on { border-bottom-color: var(--accent, #3d7f5b); font-weight: 600; }
+.kind-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.8rem; margin: 0.6rem 0 1.2rem; }
+.kind-card { text-align: left; background: var(--surface, #fff); border: 2px solid var(--line, #e3e1dc); border-radius: 14px; padding: 1rem 1.1rem; font: inherit; color: inherit; cursor: pointer; display: grid; gap: 0.3rem; }
+.kind-card strong { font-size: 1.1rem; }
+.kind-card.on { border-color: var(--accent, #3d7f5b); background: var(--surface-2, #eef4f0); }

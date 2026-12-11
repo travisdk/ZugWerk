@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { lineText } from '../core/extend';
 import { isAuthRequired, isRateLimited, parseStudyUrl } from '../core/lichess';
 import { parseChapters } from '../core/pgn';
+import { COLLECTION_GAME_LIMIT, isCollection, looksLikeCollection } from '../core/importChoice';
+import type { ImportKind } from '../core/importChoice';
+import { PackedNotSupported, readPgnParts } from '../core/libraryImport';
 import { buildLines } from '../core/tree';
 import type { OpeningTree } from '../core/types';
 import type { UserOpeningRow } from '../data/repositories';
@@ -12,6 +15,8 @@ import { Page } from './components';
 import { ImportNotice } from './ImportNotice';
 import { SideChoice } from './color';
 import { ExtensionBox, loadSuggestion, useSuggestion } from './extendUi';
+import { LibraryImport } from './Library';
+import type { ImportSource } from './Library';
 
 interface Loaded {
   candidates: ImportCandidate[];
@@ -21,10 +26,18 @@ interface Loaded {
   author?: string;
 }
 
-export function AddPage({ prefill }: { prefill?: string }) {
+export function AddPage({ prefill, kind: kindFromRoute }: { prefill?: string; kind?: ImportKind }) {
   const app = useApp();
   const { catalog, repos, api, t, go, bump, reindex, authState } = app;
+  const [kind, setKind] = useState<ImportKind>(prefill ? 'repertoire' : (kindFromRoute ?? 'repertoire'));
   const [text, setText] = useState(prefill ?? '');
+  // a PGN with many games that was chosen or pasted under "Lines for my repertoire": offered to the game collection instead
+  const [bigPgn, setBigPgn] = useState<ImportSource | undefined>();
+  const [handoff, setHandoff] = useState<ImportSource | undefined>();
+  const [reading, setReading] = useState(false);
+  const [fileError, setFileError] = useState('');
+  const keepAsLines = useRef(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState<Loaded | undefined>();
@@ -61,6 +74,12 @@ export function AddPage({ prefill }: { prefill?: string }) {
         const chapters = parseChapters(pgn);
         if (chapters.length === 0) throw new Error('empty');
         if (my !== seq.current) return;
+        // many games in pasted PGN: probably a collection (a study with many chapters is still lines)
+        if (!ref && !keepAsLines.current && looksLikeCollection(chapters.length)) {
+          setBigPgn({ text: value });
+          setStatus('idle');
+          return;
+        }
         const candidates = prepareCandidates(catalog, chapters);
         const first = chapters[0]!.meta;
         setLoaded({
@@ -74,6 +93,7 @@ export function AddPage({ prefill }: { prefill?: string }) {
         setStatus('idle');
       } catch (e) {
         if (my !== seq.current) return;
+        console.error('Could not read the pasted text or link', e);
         setStatus('error');
         setError(isRateLimited(e) ? t('errRate') : isAuthRequired(e) ? t('errPrivate') : ref ? t('errStudy') : t('errPgn'));
       }
@@ -81,6 +101,38 @@ export function AddPage({ prefill }: { prefill?: string }) {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
+
+  /** Runs a file handler so that nothing fails silently: the user sees that the file is being read, and what went wrong. */
+  async function guarded(work: () => Promise<void>) {
+    setFileError('');
+    setReading(true);
+    try {
+      await work();
+    } catch (e) {
+      console.error('Could not read the chosen PGN file', e);
+      setFileError(e instanceof PackedNotSupported ? t('libraryPackedUnsupported') : t('addReadFailed'));
+    } finally {
+      setReading(false);
+    }
+  }
+
+  /** A PGN file under "Lines for my repertoire": a file with many games is offered to the collection instead. */
+  async function pickRepertoireFile(file: File) {
+    setBigPgn(undefined);
+    await guarded(async () => {
+      if (await isCollection(readPgnParts(file))) {
+        setBigPgn({ file });
+        return;
+      }
+      await readIntoText(file);
+    });
+  }
+
+  async function readIntoText(file: File) {
+    let all = '';
+    for await (const part of readPgnParts(file)) all += part;
+    setText(all);
+  }
 
   const update = (i: number, patch: Partial<ImportCandidate>) =>
     setLoaded((l) => l && { ...l, candidates: l.candidates.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
@@ -186,8 +238,29 @@ export function AddPage({ prefill }: { prefill?: string }) {
     );
   }
 
+  const cards = (
+    <div className="kind-cards" role="group" aria-label={t('addKindLabel')}>
+      {(['repertoire', 'collection'] as ImportKind[]).map((k) => (
+        <button key={k} className={`kind-card ${kind === k ? 'on' : ''}`} aria-pressed={kind === k} onClick={() => setKind(k)} data-testid={`add-kind-${k}`}>
+          <strong>{t(k === 'repertoire' ? 'addKindRepertoire' : 'addKindCollection')}</strong>
+          <span className="muted">{t(k === 'repertoire' ? 'addKindRepertoireHint' : 'addKindCollectionHint')}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  if (kind === 'collection') {
+    return (
+      <Page title={t('addTitle')}>
+        {cards}
+        <LibraryImport start={handoff} />
+      </Page>
+    );
+  }
+
   return (
     <Page title={t('addTitle')} subtitle={t('addSubtitle')}>
+      {cards}
       <div className="panel">
         <textarea
           className="paste"
@@ -205,7 +278,63 @@ export function AddPage({ prefill }: { prefill?: string }) {
             {error}
           </p>
         )}
-        {status === 'idle' && !loaded && text.trim() && <p className="muted">{t('addNotRecognised')}</p>}
+        {status === 'idle' && !loaded && !bigPgn && text.trim() && <p className="muted">{t('addNotRecognised')}</p>}
+        <p>
+          <label className="btn ghost small">
+            {t('addPickFile')}
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pgn,.gz,application/x-chess-pgn,application/gzip,text/plain"
+              className="sr-only"
+              data-testid="add-file"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void pickRepertoireFile(f).finally(() => { if (fileRef.current) fileRef.current.value = ''; });
+              }}
+            />
+          </label>
+        </p>
+        {reading && (
+          <p className="muted" role="status" data-testid="add-reading">
+            {t('addReading')}
+          </p>
+        )}
+        {fileError && (
+          <p className="error" role="alert" data-testid="add-file-error">
+            {fileError}
+          </p>
+        )}
+        {bigPgn && (
+          <div className="login-card" role="status" data-testid="add-collection-hint">
+            <p>{t('addCollectionLooks', { n: COLLECTION_GAME_LIMIT })}</p>
+            <div className="row-actions">
+              <button
+                className="btn primary"
+                onClick={() => {
+                  setHandoff(bigPgn);
+                  setKind('collection');
+                }}
+                data-testid="add-to-collection"
+              >
+                {t('addToCollection')}
+              </button>
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  const chosen = bigPgn;
+                  keepAsLines.current = true;
+                  setBigPgn(undefined);
+                  if ('file' in chosen) void guarded(() => readIntoText(chosen.file));
+                  else setText((v) => v + ' '); // asks the reader again, now as lines
+                }}
+                data-testid="add-keep-repertoire"
+              >
+                {t('addKeepRepertoire')}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {loaded && (

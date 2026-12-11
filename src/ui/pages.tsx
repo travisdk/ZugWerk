@@ -32,7 +32,7 @@ export function Screen({ route }: { route: Route }) {
     case 'opening':
       return <OpeningPage key={`${route.id}|${route.switchColor ?? ''}`} id={route.id} switchColor={route.switchColor} />;
     case 'add':
-      return <AddPage prefill={route.prefill} />;
+      return <AddPage key={route.kind ?? 'repertoire'} prefill={route.prefill} kind={route.kind} />;
     case 'learn':
       return <LearnPage id={route.id} focusNode={route.focusNode} />;
     case 'drill':
@@ -48,13 +48,13 @@ export function Screen({ route }: { route: Route }) {
     case 'play':
       return <PlayPage key={`${route.fen ?? ''}|${route.ucis?.join(' ') ?? ''}|${route.openingId ?? ''}|${route.resumeId ?? ''}`} route={route} />;
     case 'games':
-      return <GamesPage />;
+      return <GamesPage key={route.tab ?? ''} tab={route.tab} />;
     case 'game':
       return <GameViewPage key={route.id} id={route.id} />;
     case 'masters':
       return <MastersPage key={route.fen} fen={route.fen} />;
     case 'masterGame':
-      return <MasterGamePage key={`${route.id}|${route.fen ?? ''}`} id={route.id} fen={route.fen} />;
+      return <MasterGamePage key={`${route.id}|${route.fen ?? ''}`} id={route.id} fen={route.fen} color={route.color} modelLine={route.modelLine} />;
     case 'libraryGame':
       return <LibraryGamePage key={`${route.id}|${route.fen ?? ''}`} id={route.id} fen={route.fen} />;
     case 'problems':

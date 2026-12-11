@@ -230,19 +230,26 @@ test('a study with several chapters asks for the side of every chapter', async (
   await page.screenshot({ path: 'docs/screenshots/32-side-question-chapters.png', fullPage: true });
 });
 
-test('after a learned line: see how masters continued, save one game, and open it', async ({ page }) => {
+test('after a learned line: see model games, open one, and from its page save a master game', async ({ page }) => {
+  // a signed-in user's explorer answers (the default mock answers 401, which signs the user out again)
+  await mockNetwork(page, { explorer: 'ok', requests: [] });
   await importEnglund(page, 'white');
   await playLearnLine(page);
   await expect(page.getByTestId('line-done')).toBeVisible();
 
   await page.getByTestId('learn-masters').click();
   // the list is for signed-in users: sign in once, as a user does
-  await page.getByTestId('masters-login-btn').click();
+  await page.getByTestId('model-login-btn').click();
+  await expect(page.getByTestId('model-game')).toHaveCount(3);
+  // best first for White: the win, the draw, then the loss (the only game the mock can send as a PGN)
+  await expect(page.getByTestId('model-game').first()).toContainText('1-0');
+  await page.getByTestId('model-open').last().click();
+  await expect(page.getByTestId('game-view')).toBeVisible();
+  await expect(page.getByTestId('view-headers')).toContainText('Nakamura, Hi');
+
+  // the master games of the position, where a game can be saved with the star
+  await page.getByTestId('view-masters').click();
   await expect(page.getByTestId('master-game')).toHaveCount(3);
   await page.getByTestId('master-star').first().click();
   await expect(page.getByTestId('master-star').first()).toHaveAttribute('aria-pressed', 'true');
-
-  await page.getByTestId('master-open').first().click();
-  await expect(page.getByTestId('game-view')).toBeVisible();
-  await expect(page.getByTestId('view-headers')).toContainText('Nakamura, Hi');
 });
