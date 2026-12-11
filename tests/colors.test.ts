@@ -6,6 +6,7 @@ import { Repos } from '../src/data/repositories';
 import { CARO_STUDY_PGN } from './fixtures/pgn';
 import { realCatalog } from './helpers';
 import { memoryDb } from './nodeDriver';
+import { trainableNodeIds } from '../src/core/repertoireChoice';
 
 const NOW = new Date('2026-03-10T10:00:00').getTime();
 let repos: Repos;
@@ -83,7 +84,8 @@ describe('switching colour of an existing opening', () => {
     expect(after.nodes.filter((n) => n.isUserMove).map((n) => n.san)).toEqual(before.nodes.filter((n) => n.id > 0 && !n.isUserMove).map((n) => n.san));
     const stats = (await repos.openings.stats(NOW)).get(id)!;
     expect(stats.learned).toBe(0);
-    expect(stats.totalMoves).toBe(after.nodes.filter((n) => n.isUserMove).length);
+    // the progress counts the trained moves: a move set aside is not one to learn
+    expect(stats.totalMoves).toBe(after.nodes.filter((n) => n.isUserMove && trainableNodeIds(after).has(n.id)).length);
     expect((await repos.openings.learnedLines(id)).size).toBe(0);
   });
 

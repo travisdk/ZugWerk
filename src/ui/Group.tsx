@@ -23,6 +23,7 @@ import type { Color } from '../core/types';
 import { AboutPosition } from './AboutPosition';
 import { PositionActions } from './PositionActions';
 import { ColorPicker, useColorChoice, useFlip } from './color';
+import { ImportNotice } from './ImportNotice';
 
 const CHILD_LIMIT = 24;
 
@@ -131,6 +132,8 @@ export function GroupPage({ path }: { path: string[] }) {
 function ChaptersSection({ path, title, color }: { path: string[]; title: string; color: Color }) {
   const { catalog, repos, t, go, version, bump, indexing, indexPhase } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
+  /** After a study is added: how many positions have several moves for the user (the notice is shown first). */
+  const [notice, setNotice] = useState<{ next: number; count: number } | undefined>();
 
   const { data: chapters } = useAsync(async () => {
     const ids = catalog.openings.filter((o) => isUnder(pathOf(o), path)).map((o) => o.id);
@@ -144,14 +147,16 @@ function ChaptersSection({ path, title, color }: { path: string[]; title: string
     try {
       const parsed = parseChapters(ch.pgn);
       const cands = forceColor(prepareCandidates(catalog, parsed), color);
-      const { ids } = await importCandidates(
+      const { ids, alternatives } = await importCandidates(
         repos,
         cands,
         { kind: 'chapter', studyId: ch.studyId, studyTitle: ch.studyTitle, author: ch.author },
         Date.now(),
       );
       bump();
-      if (ids[0] !== undefined) go({ name: 'learn', id: ids[0] });
+      if (ids[0] === undefined) return;
+      if (alternatives > 0) setNotice({ next: ids[0], count: alternatives });
+      else go({ name: 'learn', id: ids[0] });
     } finally {
       setBusy(null);
     }
@@ -160,6 +165,9 @@ function ChaptersSection({ path, title, color }: { path: string[]; title: string
   return (
     <section aria-labelledby="studies-h">
       <h2 id="studies-h">{t('studies')}</h2>
+      {notice && (
+        <ImportNotice count={notice.count} onContinue={() => go({ name: 'learn', id: notice.next })} onCleanUp={() => go({ name: 'cleanup', id: notice.next })} />
+      )}
       {searching && (
         <p className="muted small searching" role="status" data-testid="group-indexing">
           <span className="spinner" aria-hidden />{' '}

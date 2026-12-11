@@ -9,6 +9,9 @@ import { TACTICS_PER_DAY_DEFAULT, TACTICS_START_LEVEL } from '../core/puzzle';
 import type { Puzzle } from '../core/puzzleData';
 import type { CardState } from '../core/srs';
 import type { Color, MoveNodeData, MoveSource, OpeningTree, Shape } from '../core/types';
+import { normalizeChoices, positionKey } from '../core/repertoireChoice';
+import { parseUcis } from '../core/gameRecord';
+import type { GameStatus, GameType, SavedResult } from '../core/gameRecord';
 
 // ---------------------------------------------------------------- settings
 
@@ -99,9 +102,13 @@ export class SettingsRepo {
 
 // ---------------------------------------------------------------- helpers
 
-/** Role columns of a node: main, trained, decided (absent means the default). */
+/** A card that counts: its move is trained (not set aside, nor below a set-aside move). */
+const TRAINED_CARD = `EXISTS (SELECT 1 FROM move_node m WHERE m.user_opening_id = c.user_opening_id AND m.idx = c.node_idx AND m.trained = 1)`;
+
+/** Role columns of a node: `main` is the chosen move (0 = set aside); `trained` follows it; no question is open. */
 function roleValues(n: MoveNodeData): SqlValue[] {
-  return [n.main === false ? 0 : 1, n.trained === false ? 0 : 1, n.decided === false ? 0 : 1];
+  const chosen = n.main === false ? 0 : 1;
+  return [chosen, chosen, 1];
 }
 
 async function insertRows(db: SqlDriver, table: string, cols: string[], rows: SqlValue[][], chunk = 40): Promise<void> {
@@ -406,14 +413,27 @@ export class OpeningRepo {
 
   /** Replace an opening's tree (used when the user re-imports an updated study). */
   async saveTree(id: number, tree: OpeningTree): Promise<void> {
+    // The choices the user has made are kept where the new tree has the same position; the rest is decided below
+    const kept = new Map(
+      (await this.db.select<{ fen_before: string; uci: string }>(`SELECT fen_before, uci FROM move_node WHERE user_opening_id = ? AND is_user_move = 1 AND main = 1`, [id])).map(
+        (r) => [positionKey(r.fen_before), r.uci] as const,
+      ),
+    );
     await this.db.execute(`DELETE FROM move_node WHERE user_opening_id = ?`, [id]);
+    // a move that already says whether it is chosen keeps that; a move without a role takes the kept choice
+    const nodes = tree.nodes.map((n) => {
+      const chosen = n.isUserMove && n.parent !== null && n.main === undefined ? kept.get(positionKey(n.fenBefore)) : undefined;
+      return chosen === undefined ? n : { ...n, main: n.uci === chosen };
+    });
     await insertRows(
       this.db,
       'move_node',
       ['user_opening_id', 'idx', 'parent_idx', 'ply', 'san', 'uci', 'fen_before', 'fen', 'comment', 'shapes', 'is_user_move', 'source', 'main', 'trained', 'decided'],
-      tree.nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0, n.source ?? null, ...roleValues(n)]),
+      nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0, n.source ?? null, ...roleValues(n)]),
     );
-    await this.markNewAlternatives(id, tree.nodes.filter((n) => n.isUserMove && n.decided === undefined).map((n) => n.id));
+    const fresh = nodes.filter((n) => n.isUserMove && n.parent !== null && n.main === undefined);
+    await this.markNewAlternatives(id, fresh.map((n) => n.id));
+    await this.syncTrained(id);
   }
 
   async list(): Promise<UserOpeningRow[]> {
@@ -456,7 +476,8 @@ export class OpeningRepo {
       decided: r.decided === 1,
     }));
     for (const n of nodes) if (n.parent !== null) nodes[n.parent]?.children.push(n.id);
-    return { color, startFen: op.startFen, nodes };
+    // one chosen move per position, even where older data has more (repaired here, saved with the next choice)
+    return normalizeChoices({ color, startFen: op.startFen, nodes }).tree;
   }
 
   async remove(id: number): Promise<void> {
@@ -499,46 +520,77 @@ export class OpeningRepo {
       nodes.map((n) => [id, n.id, n.parent, n.ply, n.san, n.uci, n.fenBefore, n.fen, n.comment, JSON.stringify(n.shapes), n.isUserMove ? 1 : 0, n.source ?? null, ...roleValues(n)]),
     );
     await this.markNewAlternatives(id, nodes.filter((n) => n.isUserMove && n.decided === undefined).map((n) => n.id));
+    await this.syncTrained(id);
   }
 
   /**
-   * Nodes just added without a role: where the position already has one of the user's moves, the new one is an
-   * alternative and the position is asked about (not decided). Where it is the first, it is the main move.
+   * Give the new user moves of an opening their roles. Where a position already has a chosen move, the new ones are
+   * set aside (unless they are that same move). Otherwise the first new move (in the tree) is chosen, the others are
+   * set aside. Nothing is asked of the user.
    */
   async markNewAlternatives(id: number, idxs: number[]): Promise<void> {
     if (idxs.length === 0) return;
-    const rows = await this.db.select<{ idx: number; fen_before: string; main: number }>(
-      `SELECT idx, fen_before, main FROM move_node WHERE user_opening_id = ? AND is_user_move = 1`,
+    const rows = await this.db.select<{ idx: number; fen_before: string; uci: string; main: number }>(
+      `SELECT idx, fen_before, uci, main FROM move_node WHERE user_opening_id = ? AND is_user_move = 1`,
       [id],
     );
     const fresh = new Set(idxs);
-    const key = (f: string) => f.split(' ').slice(0, 4).join(' ');
-    const groups = new Map<string, { idx: number; main: number }[]>();
+    const groups = new Map<string, typeof rows>();
     for (const r of rows) {
-      const k = key(r.fen_before);
-      groups.set(k, [...(groups.get(k) ?? []), { idx: r.idx, main: r.main }]);
+      const k = positionKey(r.fen_before);
+      groups.set(k, [...(groups.get(k) ?? []), r]);
     }
     for (const g of groups.values()) {
-      if (g.length < 2 || !g.some((r) => fresh.has(r.idx))) continue;
-      const hasMain = g.some((r) => !fresh.has(r.idx) && r.main === 1);
-      const first = Math.min(...g.map((r) => r.idx));
+      if (!g.some((r) => fresh.has(r.idx))) continue;
+      const settled = g.find((r) => !fresh.has(r.idx) && r.main === 1);
+      const firstNew = g.filter((r) => fresh.has(r.idx)).sort((a, b) => a.idx - b.idx)[0]!;
+      const chosenUci = settled?.uci ?? firstNew.uci;
       for (const r of g) {
         if (!fresh.has(r.idx)) continue;
-        const main = !hasMain && r.idx === first ? 1 : 0;
-        await this.db.execute(`UPDATE move_node SET main = ?, decided = 0 WHERE user_opening_id = ? AND idx = ?`, [main, id, r.idx]);
+        const main = r.uci === chosenUci ? 1 : 0;
+        await this.db.execute(`UPDATE move_node SET main = ?, trained = ?, decided = 1 WHERE user_opening_id = ? AND idx = ?`, [main, main, id, r.idx]);
       }
     }
   }
 
-  /** The user's answer to the question about a position: the main move and which moves are trained. */
-  async setRoles(id: number, changes: { idx: number; main: boolean; trained: boolean }[]): Promise<void> {
+  /**
+   * Save the chosen move of one or more positions. Set-aside moves stay in the tree; `trained` follows `main`.
+   * Returns nothing: callers reload the tree.
+   */
+  async setChosen(id: number, changes: { idx: number; main: boolean }[]): Promise<void> {
     for (const c of changes) {
-      await this.db.execute(`UPDATE move_node SET main = ?, trained = ?, decided = 1 WHERE user_opening_id = ? AND idx = ?`, [
-        c.main ? 1 : 0,
-        c.trained ? 1 : 0,
-        id,
-        c.idx,
-      ]);
+      await this.db.execute(`UPDATE move_node SET main = ?, decided = 1 WHERE user_opening_id = ? AND idx = ?`, [c.main ? 1 : 0, id, c.idx]);
+    }
+    await this.syncTrained(id);
+  }
+
+  /**
+   * `trained` of every move follows the tree: a user move is trained unless it is set aside or hangs below a move
+   * that is (the same rule as trainableNodeIds in core).
+   */
+  async syncTrained(id: number): Promise<void> {
+    const rows = await this.db.select<{ idx: number; parent_idx: number | null; is_user_move: number; main: number; trained: number }>(
+      `SELECT idx, parent_idx, is_user_move, main, trained FROM move_node WHERE user_opening_id = ?`,
+      [id],
+    );
+    const byIdx = new Map(rows.map((r) => [r.idx, r]));
+    const children = new Map<number, number[]>();
+    for (const r of rows) if (r.parent_idx !== null) children.set(r.parent_idx, [...(children.get(r.parent_idx) ?? []), r.idx]);
+    const want = new Set<number>();
+    const stack = rows.filter((r) => r.parent_idx === null).map((r) => r.idx);
+    for (const i of stack) want.add(i);
+    while (stack.length > 0) {
+      const p = stack.pop()!;
+      for (const c of children.get(p) ?? []) {
+        const row = byIdx.get(c)!;
+        if (row.is_user_move === 1 && row.main === 0) continue; // set aside: nothing below it is trained
+        want.add(c);
+        stack.push(c);
+      }
+    }
+    for (const r of rows) {
+      const t = want.has(r.idx) && (r.is_user_move === 0 || r.main !== 0) ? 1 : 0;
+      if (r.trained !== t) await this.db.execute(`UPDATE move_node SET trained = ? WHERE user_opening_id = ? AND idx = ?`, [t, id, r.idx]);
     }
   }
 
@@ -599,6 +651,7 @@ export class OpeningRepo {
       isUserMove: true,
       children: [],
       source: 'user',
+      main: true, // the user's own choice in this position
     });
     for (const n of nodes) if (n.parent !== null) nodes[n.parent]!.children.push(n.id);
     await this.rewrite(id, { ...tree, nodes }, idMap);
@@ -613,11 +666,11 @@ export class OpeningRepo {
     const eod = endOfLocalDay(now);
     const rows = await this.db.select<{ id: number; total: number; learned: number; memorised: number; due: number; fresh: number }>(
       `SELECT o.id AS id,
-         (SELECT COUNT(*) FROM move_node m WHERE m.user_opening_id = o.id AND m.is_user_move = 1) AS total,
-         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id) AS learned,
-         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND c.state = 2 AND c.scheduled_days >= 7) AS memorised,
-         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND c.reps > 0 AND c.due <= ?) AS due,
-         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND c.reps = 0) AS fresh
+         (SELECT COUNT(*) FROM move_node m WHERE m.user_opening_id = o.id AND m.is_user_move = 1 AND m.trained = 1) AS total,
+         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND ${TRAINED_CARD}) AS learned,
+         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND c.state = 2 AND c.scheduled_days >= 7 AND ${TRAINED_CARD}) AS memorised,
+         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND c.reps > 0 AND c.due <= ? AND ${TRAINED_CARD}) AS due,
+         (SELECT COUNT(*) FROM review_card c WHERE c.user_opening_id = o.id AND c.reps = 0 AND ${TRAINED_CARD}) AS fresh
        FROM user_opening o`,
       [eod],
     );
@@ -676,7 +729,8 @@ export class CardRepo {
   }
 
   async loadAll(openings: { id: number; name: string; color: Color }[], trees: Map<number, OpeningTree>): Promise<DrillOpening[]> {
-    const rows = await this.db.select<Record<string, number | null>>(`SELECT * FROM review_card`);
+    // only cards of trained moves: a move set aside, or below one, is never asked (see trained in move_node)
+    const rows = await this.db.select<Record<string, number | null>>(`SELECT c.* FROM review_card c WHERE ${TRAINED_CARD}`);
     const byOpening = new Map<number, Map<number, DrillCard>>();
     for (const r of rows) {
       const oid = r.user_opening_id as number;
@@ -722,7 +776,7 @@ export class CardRepo {
   }
 
   async problemCount(): Promise<number> {
-    const r = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM review_card WHERE fails >= ?`, [PROBLEM_FAIL_COUNT]);
+    const r = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM review_card c WHERE c.fails >= ? AND ${TRAINED_CARD}`, [PROBLEM_FAIL_COUNT]);
     return r[0]?.n ?? 0;
   }
 
@@ -733,11 +787,6 @@ export class CardRepo {
     for (const idx of nodeIdxs) {
       await this.db.execute(`UPDATE review_card SET due = MIN(due, ?) WHERE user_opening_id = ? AND node_idx = ?`, [now, openingId, idx]);
     }
-  }
-
-  /** Remove the cards of moves the user no longer trains (their review history stays in the log). */
-  async dropCards(openingId: number, nodeIdxs: number[]): Promise<void> {
-    for (const idx of nodeIdxs) await this.db.execute(`DELETE FROM review_card WHERE user_opening_id = ? AND node_idx = ?`, [openingId, idx]);
   }
 
   async resetFails(openingId: number, nodeIdx: number): Promise<void> {
@@ -935,42 +984,104 @@ export interface PlayedGameInput {
   playedAt: number;
   level: number;
   color: Color;
-  result: '1-0' | '0-1' | '1/2-1/2';
+  /** '*' while the game is still going. */
+  result: SavedResult;
+  /** How the game ended (an EndReason), '' while it is going. */
   reason: string;
   opening: string;
+  eco?: string;
   hints: number;
   pgn: string;
+  status?: GameStatus;
+  gameType?: GameType;
+  startFen?: string;
+  /** The moves as UCI, so an unfinished game can be continued exactly. */
+  ucis?: string[];
+  /** The half-move where the game left the user's repertoire, if it did. */
+  deviationPly?: number | null;
 }
-export interface PlayedGameRow extends PlayedGameInput {
+export interface PlayedGameRow extends Required<PlayedGameInput> {
   id: number;
+  updatedAt: number;
+  /** Moves in the game (0 for games saved before moves were stored; read them from the PGN then). */
+  plies: number;
 }
+
+const STANDARD_START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 export class GameRepo {
   constructor(private db: SqlDriver) {}
+  /** A finished (or new) game, as one row. */
   async add(g: PlayedGameInput): Promise<number> {
+    return this.save(g, g.playedAt);
+  }
+  /** Insert a game, or update the one with `id`. Returns the id. The start date is kept when updating. */
+  async save(g: PlayedGameInput & { id?: number }, now: number): Promise<number> {
+    const ucis = JSON.stringify(g.ucis ?? []);
+    const values = [
+      g.level,
+      g.color,
+      g.result,
+      g.reason,
+      g.opening,
+      g.eco ?? '',
+      g.hints,
+      g.pgn,
+      g.status ?? 'finished',
+      g.gameType ?? 'free',
+      g.startFen ?? STANDARD_START,
+      ucis,
+      g.ucis?.length ?? 0,
+      g.deviationPly ?? null,
+      now,
+    ];
+    if (g.id !== undefined && (await this.get(g.id))) {
+      await this.db.execute(
+        `UPDATE played_game SET level = ?, color = ?, result = ?, reason = ?, opening = ?, eco = ?, hints = ?, pgn = ?, status = ?, game_type = ?, start_fen = ?, ucis = ?, plies = ?, deviation_ply = ?, updated_at = ? WHERE id = ?`,
+        [...values, g.id],
+      );
+      return g.id;
+    }
     const res = await this.db.execute(
-      `INSERT INTO played_game (played_at, level, color, result, reason, opening, hints, pgn) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [g.playedAt, g.level, g.color, g.result, g.reason, g.opening, g.hints, g.pgn],
+      `INSERT INTO played_game (played_at, level, color, result, reason, opening, eco, hints, pgn, status, game_type, start_fen, ucis, plies, deviation_ply, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [g.playedAt, ...values],
     );
     return res.lastInsertId!;
   }
   async list(): Promise<PlayedGameRow[]> {
     const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM played_game ORDER BY played_at DESC, id DESC`);
-    return rows.map((r) => ({
-      id: r.id as number,
-      playedAt: r.played_at as number,
-      level: r.level as number,
-      color: r.color as Color,
-      result: r.result as PlayedGameInput['result'],
-      reason: r.reason as string,
-      opening: r.opening as string,
-      hints: r.hints as number,
-      pgn: r.pgn as string,
-    }));
+    return rows.map(toRow);
+  }
+  async get(id: number): Promise<PlayedGameRow | undefined> {
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM played_game WHERE id = ?`, [id]);
+    return rows[0] ? toRow(rows[0]) : undefined;
   }
   async remove(id: number): Promise<void> {
     await this.db.execute(`DELETE FROM played_game WHERE id = ?`, [id]);
   }
+}
+
+function toRow(r: Record<string, SqlValue>): PlayedGameRow {
+  return {
+    id: r.id as number,
+    playedAt: r.played_at as number,
+    updatedAt: r.updated_at as number,
+    level: r.level as number,
+    color: r.color as Color,
+    result: r.result as SavedResult,
+    reason: r.reason as string,
+    opening: r.opening as string,
+    eco: r.eco as string,
+    hints: r.hints as number,
+    pgn: r.pgn as string,
+    status: r.status as GameStatus,
+    gameType: r.game_type as GameType,
+    startFen: r.start_fen as string,
+    ucis: parseUcis(r.ucis as string),
+    plies: r.plies as number,
+    deviationPly: (r.deviation_ply as number | null) ?? null,
+  };
 }
 
 export class Repos {

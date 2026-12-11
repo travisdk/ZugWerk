@@ -113,6 +113,7 @@ test('background index offers study chapters on the variant page and Learn this 
   await expect(chapters).toContainText('Shreksify');
   await expect(chapters.getByRole('link', { name: 'View on Lichess' }).first()).toBeVisible();
   await chapters.getByTestId('learn-this').first().click();
+  await continueAfterImport(page); // the study has a position with several moves for the user: the notice first
   await expect(page.getByTestId('learn-board')).toBeVisible();
   await expect(page.getByTestId('comment')).toBeVisible();
 });
@@ -188,6 +189,8 @@ test('importing a Lichess chapter link offers to follow its author', async ({ pa
   await expect(page.getByTestId('side-question')).toHaveAttribute('data-chosen', '');
   await chooseSide(page, 'black');
   await page.getByTestId('add-confirm').click();
+  await expect(page.getByTestId('import-notice-continue')).toBeVisible(); // several moves for the user in one position
+  await page.getByTestId('import-notice-continue').click();
   await expect(page.getByTestId('follow-ask')).toContainText('testauthor');
   await page.getByTestId('follow-yes').click();
   await expect(page.getByTestId('learn-board')).toBeVisible();

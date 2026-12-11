@@ -273,7 +273,7 @@ export function SettingsPage() {
             <ExternalLink href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</ExternalLink>
           </p>
           <p data-testid="credit-puzzles">
-            {t('creditPuzzles')} <ExternalLink href="https://database.lichess.org/#puzzles">database.lichess.org</ExternalLink>
+            {t('creditPuzzles')} <ExternalLink href="https://database.lichess.org/#puzzles">lichess.org</ExternalLink>
           </p>
         </section>
       </div>

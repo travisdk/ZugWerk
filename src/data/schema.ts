@@ -200,6 +200,33 @@ export const MIGRATIONS: string[][] = [
        SELECT 1 FROM move_node m2 WHERE m2.user_opening_id = move_node.user_opening_id AND m2.is_user_move = 1
          AND m2.fen_before = move_node.fen_before AND m2.idx < move_node.idx)`,
   ],
+  // 8: games against the computer are saved while they are played ("ongoing" can be continued), with their moves,
+  // the ply where they left the user's repertoire and the opening code. Games saved before are "finished" free games.
+  [
+    `ALTER TABLE played_game ADD COLUMN status TEXT NOT NULL DEFAULT 'finished'`,
+    `ALTER TABLE played_game ADD COLUMN game_type TEXT NOT NULL DEFAULT 'free'`,
+    `ALTER TABLE played_game ADD COLUMN start_fen TEXT NOT NULL DEFAULT 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'`,
+    `ALTER TABLE played_game ADD COLUMN ucis TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE played_game ADD COLUMN plies INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE played_game ADD COLUMN deviation_ply INTEGER`,
+    `ALTER TABLE played_game ADD COLUMN eco TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE played_game ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0`,
+    `UPDATE played_game SET updated_at = played_at`,
+  ],
+  // 9: one chosen move per position. `main` says which move is chosen (0 = set aside). `trained` is the move is
+  // trained: chosen, and not below a set-aside move. No question is left open any more (the choice is made in
+  // "Clean up"). Cards of set-aside moves are kept, so nothing is lost if the user chooses them later.
+  [
+    `UPDATE move_node SET trained = main WHERE is_user_move = 1`,
+    // a move below a set-aside move is not trained either (the chosen moves below it included)
+    `WITH RECURSIVE below(oid, idx) AS (
+       SELECT user_opening_id, idx FROM move_node WHERE is_user_move = 1 AND main = 0
+       UNION ALL
+       SELECT m.user_opening_id, m.idx FROM move_node m JOIN below b ON m.user_opening_id = b.oid AND m.parent_idx = b.idx
+     )
+     UPDATE move_node SET trained = 0 WHERE EXISTS (SELECT 1 FROM below b WHERE b.oid = move_node.user_opening_id AND b.idx = move_node.idx)`,
+    `UPDATE move_node SET decided = 1 WHERE is_user_move = 1`,
+  ],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {

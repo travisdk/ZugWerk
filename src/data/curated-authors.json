@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "updated": "2026-12-08",
+  "version": 3,
+  "updated": "2026-12-10",
   "authors": [
     {
       "username": "Shreksify",
@@ -212,6 +212,227 @@
         "Scotch Game",
         "Caro-Kann Defense",
         "Ruy Lopez"
+      ]
+    },
+    {
+      "username": "jomega",
+      "reason": "142 studies with Opening tags; a broad set of lines, including lesser-known ones such as the Vienna Max Lange Defense, St. George Defense and Four Knights variations.",
+      "topics": [
+        "London System",
+        "Italian Game",
+        "Ruy Lopez",
+        "Queen's Gambit",
+        "English Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "King's Gambit",
+        "Catalan Opening",
+        "Réti Opening"
+      ]
+    },
+    {
+      "username": "TheLastStyleBender",
+      "reason": "59 studies with Opening tags across 24 featured families; strong on gambits and sidelines such as the Owen Defense, Scotch Haxo Gambit and Modern Bishop Attack.",
+      "topics": [
+        "London System",
+        "Italian Game",
+        "Ruy Lopez",
+        "Queen's Gambit",
+        "English Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "King's Gambit",
+        "Catalan Opening",
+        "Bishop's Opening"
+      ]
+    },
+    {
+      "username": "eltenedor",
+      "reason": "103 studies with Opening tags across 24 featured families, including sidelines such as the London Poisoned Pawn, Blumenfeld Countergambit and Benko Gambit Accepted.",
+      "topics": [
+        "London System",
+        "Italian Game",
+        "Ruy Lopez",
+        "English Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "King's Gambit",
+        "Catalan Opening",
+        "Réti Opening",
+        "Bishop's Opening"
+      ]
+    },
+    {
+      "username": "Craze",
+      "reason": "104 studies with Opening tags across 24 featured families, including offbeat lines such as the Barry Attack, Anderssen's Opening and Clemenz Opening.",
+      "topics": [
+        "London System",
+        "Italian Game",
+        "Ruy Lopez",
+        "English Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "King's Gambit",
+        "Catalan Opening",
+        "Réti Opening",
+        "Bishop's Opening"
+      ]
+    },
+    {
+      "username": "CheckRaiseMate",
+      "reason": "86 studies with Opening tags across 22 featured families, including the Schara Gambit and Accelerated Meran lines.",
+      "topics": [
+        "London System",
+        "Italian Game",
+        "Ruy Lopez",
+        "English Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "King's Gambit",
+        "Catalan Opening",
+        "Réti Opening",
+        "Bishop's Opening"
+      ]
+    },
+    {
+      "username": "pd159",
+      "reason": "74 studies with Opening tags across 23 featured families, including the Morphy Gambit, Old Indian Attack and Scotch Four Knights lines.",
+      "topics": [
+        "London System",
+        "Italian Game",
+        "Ruy Lopez",
+        "English Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "King's Gambit",
+        "Catalan Opening",
+        "Réti Opening",
+        "Bishop's Opening"
+      ]
+    },
+    {
+      "username": "RebeccaHarris",
+      "reason": "48 studies with Opening tags across 14 featured families, including the Four Knights Naroditsky Variation and Reversed Grünfeld lines.",
+      "topics": [
+        "Italian Game",
+        "Ruy Lopez",
+        "English Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "Catalan Opening",
+        "Caro-Kann Defense",
+        "Sicilian Defense",
+        "French Defense",
+        "Scandinavian Defense"
+      ]
+    },
+    {
+      "username": "NoseKnowsAll",
+      "reason": "34 studies with Opening tags across 23 featured families, including the Gurgenidze System, Rubinstein System and English Rat.",
+      "topics": [
+        "London System",
+        "Italian Game",
+        "Ruy Lopez",
+        "English Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "King's Gambit",
+        "Catalan Opening",
+        "Réti Opening",
+        "Caro-Kann Defense"
+      ]
+    },
+    {
+      "username": "Timur_Guriev_chess",
+      "reason": "20 studies with Opening tags across 7 featured families, mainly sidelines such as the Anglo-Scandinavian Defense, Caro Gambit and Beyer Gambit.",
+      "topics": [
+        "Italian Game",
+        "English Opening",
+        "Scotch Game",
+        "Caro-Kann Defense",
+        "Sicilian Defense",
+        "French Defense",
+        "Queen's Gambit Declined"
+      ]
+    },
+    {
+      "username": "CkickyCheck",
+      "reason": "18 studies with Opening tags across 14 featured families, including the Center Game and Blumenfeld Countergambit.",
+      "topics": [
+        "London System",
+        "English Opening",
+        "Vienna Game",
+        "Bishop's Opening",
+        "Caro-Kann Defense",
+        "Sicilian Defense",
+        "French Defense",
+        "Scandinavian Defense",
+        "Queen's Gambit Declined",
+        "Pirc Defense"
+      ]
+    },
+    {
+      "username": "JThybo",
+      "reason": "18 studies with Opening tags across 20 featured families, including the Paulsen Defense and Czech Defense.",
+      "topics": [
+        "London System",
+        "Italian Game",
+        "Ruy Lopez",
+        "English Opening",
+        "Scotch Game",
+        "King's Gambit",
+        "Catalan Opening",
+        "Bishop's Opening",
+        "Caro-Kann Defense",
+        "Sicilian Defense"
+      ]
+    },
+    {
+      "username": "TonyRo",
+      "reason": "24 studies with Opening tags across 19 featured families, including the Zukertort Opening, Grob Gambit and Kingside Fianchetto.",
+      "topics": [
+        "London System",
+        "Italian Game",
+        "Ruy Lopez",
+        "English Opening",
+        "Scotch Game",
+        "Catalan Opening",
+        "Réti Opening",
+        "Caro-Kann Defense",
+        "Sicilian Defense",
+        "French Defense"
+      ]
+    },
+    {
+      "username": "Molt7n",
+      "reason": "23 studies with Opening tags across 17 featured families, including the Lasker-Dunne Attack and Kronberger Variation.",
+      "topics": [
+        "Italian Game",
+        "English Opening",
+        "Scotch Game",
+        "Vienna Game",
+        "Catalan Opening",
+        "Réti Opening",
+        "Bishop's Opening",
+        "Caro-Kann Defense",
+        "Sicilian Defense",
+        "French Defense"
+      ]
+    },
+    {
+      "username": "LittleSoapBubble",
+      "reason": "16 studies with Opening tags across 10 featured families, including the King's Indian Attack and Reversed Blumenfeld Gambit.",
+      "topics": [
+        "Italian Game",
+        "Ruy Lopez",
+        "English Opening",
+        "Catalan Opening",
+        "Réti Opening",
+        "Caro-Kann Defense",
+        "Sicilian Defense",
+        "French Defense",
+        "King's Indian Defense",
+        "Nimzo-Indian Defense"
       ]
     }
   ]

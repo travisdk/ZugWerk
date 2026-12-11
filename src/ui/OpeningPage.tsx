@@ -12,7 +12,7 @@ import { authorUrl } from '../core/lichess';
 import { GapsSection } from './Gaps';
 import { BoardBar, useFlip } from './color';
 import { CoverageSection } from './extendUi';
-import { MoveRoles } from './MoveRoles';
+import { OpeningConflicts } from './CleanUp';
 import { PositionActions } from './PositionActions';
 
 /** One opening with its three phases: Learn, Drill, Play (later). */
@@ -103,7 +103,7 @@ export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boo
             </p>
           </section>
           <CoverageSection row={row} tree={tree} />
-          <MoveRoles id={row.id} color={row.color} tree={tree} />
+          <OpeningConflicts id={row.id} tree={tree} />
           <GapsSection row={row} tree={tree} />
           {row.sourceKind === 'built' && (
             <p className="muted" data-testid="built-badge">

@@ -6,6 +6,7 @@ import type { ParsedChapter } from '../core/pgn';
 import { userMoves } from '../core/tree';
 import type { CatalogOpening, Color } from '../core/types';
 import { studyUrl } from '../core/lichess';
+import { findConflicts } from '../core/repertoireChoice';
 import type { Repos } from './repositories';
 
 export interface ImportCandidate {
@@ -71,17 +72,20 @@ export interface ImportSource {
 /**
  * Create user openings from chosen chapters. Chapters of the same colour are merged into one
  * opening so a whole study becomes one card on the home screen (one per colour).
+ * Where the study has several of the user's moves in one position, the first one (in the study) is chosen and the
+ * others are set aside; `alternatives` counts those positions in the openings created here.
  */
 export async function importCandidates(
   repos: Repos,
   candidates: ImportCandidate[],
   source: ImportSource,
   now: number,
-): Promise<{ ids: number[]; created: number }> {
+): Promise<{ ids: number[]; created: number; alternatives: number }> {
   const picked = candidates.filter((c) => c.include);
   if (picked.some((c) => c.color === null)) throw new Error('Choose a side for every chapter first');
   const ids: number[] = [];
   let created = 0;
+  let alternatives = 0;
   const colors: Color[] = ['white', 'black'];
   const bothColors = colors.every((c) => picked.some((p) => p.color === c));
 
@@ -128,8 +132,9 @@ export async function importCandidates(
     );
     ids.push(id);
     created++;
+    alternatives += findConflicts(merged).length;
   }
-  return { ids, created };
+  return { ids, created, alternatives };
 }
 
 /** Moves of a line that should become practice cards. */

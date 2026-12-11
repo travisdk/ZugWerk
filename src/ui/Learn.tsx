@@ -10,7 +10,9 @@ import { LEARN_AUTO_MS, LEARN_ROUND_PAUSE_MS, arrowVisible, attempt, autoStep, b
 import type { FlowMove } from '../core/learnFlow';
 import { matchByMoves } from '../core/matching';
 import { buildLines, fensAlong } from '../core/tree';
-import { repertoireAlternatives } from '../core/drill';
+import { isGentle, judgeMove } from '../core/moveJudge';
+import type { MoveVerdict } from '../core/moveJudge';
+import { trainableNodeIds } from '../core/repertoireChoice';
 import type { OpeningTree } from '../core/types';
 import type { UserOpeningRow } from '../data/repositories';
 import { userMoveIds } from '../data/importer';
@@ -63,11 +65,12 @@ function timing() {
 }
 
 function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnData; focusNode?: number; onDone: () => void }) {
-  const { repos, t, bump, settings, go, catalog } = useApp();
+  const { repos, t, bump, settings, go, catalog, engine } = useApp();
   const { row, tree } = data;
   const colRef = useRef<HTMLDivElement>(null);
   const boardH = useBoardHeight(colRef);
-  const lines = useMemo(() => buildLines(tree), [tree]);
+  // lines that hang below a move set aside are not learned
+  const lines = useMemo(() => buildLines(tree, trainableNodeIds(tree)), [tree]);
   const { autoMs, roundMs } = timing();
   const initialLine = useMemo(() => {
     if (focusNode !== undefined) {
@@ -91,7 +94,9 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
 
   const [lineIdx, setLineIdx] = useState(initialLine);
   const [flow, setFlow] = useState(() => (lines.length ? startLine(movesOf(initialLine), { from: startStep(initialLine), passes: settings.learnPasses }) : startLine([])));
-  const [msg, setMsg] = useState<'wrong' | undefined>();
+  const [msg, setMsg] = useState<'wrong' | 'gentle' | undefined>();
+  /** True while the engine judges a move that is neither the chosen one nor set aside. */
+  const judging = useRef(false);
   const [nonce, setNonce] = useState(0);
   const [addedNow, setAddedNow] = useState<number | null>(null);
   const [learnedLines, setLearnedLines] = useState(data.learned);
@@ -120,8 +125,6 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
   const lastMove: [string, string] | undefined = lastNode ? [lastNode.uci.slice(0, 2), lastNode.uci.slice(2, 4)] : undefined;
   const expected = waiting && pendingNode ? sanToSquares(pendingNode.fenBefore, pendingNode.san) : undefined;
   const arrow = expected && arrowOn ? expected : undefined;
-  /** Moves of the user's repertoire in the position asked (more than one: say so). */
-  const repertoireCount = waiting && pendingNode ? repertoireAlternatives(tree, pendingNode.id).length : 0;
 
   // the opponent's moves are played by the app, with a pause; a finished round starts again after a short while
   useEffect(() => {
@@ -172,12 +175,28 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  function handleMove(orig: string, dest: string) {
+  async function handleMove(orig: string, dest: string) {
     const f = flowRef.current;
     const node = f.step < nodes.length ? tree.nodes[nodes[f.step]!] : undefined;
-    if (!node || !node.isUserMove) return;
+    if (!node || !node.isUserMove || judging.current) return;
     const played = playBoardMove(node.fenBefore, orig, dest);
     const san = played && played.fen === node.fen ? node.san : (played?.san ?? '?');
+    // the engine is asked only about a move that is neither the chosen one nor set aside
+    let verdict: MoveVerdict = 'miss';
+    if (played) {
+      judging.current = true;
+      try {
+        verdict = await judgeMove(engine, tree, node.id, played);
+      } finally {
+        judging.current = false;
+      }
+      if (flowRef.current.step !== f.step) return; // the user went on meanwhile
+    }
+    if (isGentle(verdict)) {
+      setNonce((n) => n + 1); // the piece goes back; the same question stays
+      setMsg('gentle');
+      return;
+    }
     const r = attempt(movesRef.current, f, san);
     if (r.result === 'correct') {
       (node.san.includes('x') ? sounds.capture : sounds.correct)();
@@ -232,7 +251,9 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
       ? t(flow.outcome === 'repeat' ? 'learnRoundRepeat' : 'learnRoundNext')
       : msg === 'wrong'
         ? t('learnWrong')
-        : waiting
+        : msg === 'gentle' && pendingNode
+          ? t('gentleChoice', { move: pendingNode.san })
+          : waiting
           ? t(arrowOn ? 'learnYourMoveArrow' : 'learnYourMoveMemory')
           : flow.status === 'playing' && next === 'opponent'
             ? t('learnOpponentPlays')
@@ -278,11 +299,6 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
             {flow.passes > 1 && <span className="muted small">{t('learnRound', { a: flow.pass, b: flow.passes })} · </span>}
             {prompt}
           </div>
-          {repertoireCount > 1 && (
-            <div className="repertoire-count" data-testid="repertoire-count">
-              {t('repertoireCount', { n: repertoireCount })}
-            </div>
-          )}
           <div className="comment-card" data-testid="comment">
             {(flow.step > 0 || (waiting && arrowOn)) && (
               <div className="comment-head">

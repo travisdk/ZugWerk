@@ -41,6 +41,15 @@ describe('Lichess API client (mocked)', () => {
     expect(http.calls[1]!.headers.Authorization).toBe('Bearer lip_secret');
   });
 
+  it('asks again without the token when a signed-in call gets 403 on public data', async () => {
+    const http = new MockHttp();
+    http.routes.push((_m, _url, headers) => (headers.Authorization ? res(403) : res(200, 'PGN')));
+    const authed = new LichessApi(http, { token: () => 'lip_secret' });
+    const out = await authed.exportStudy('GZi874Eu');
+    expect(out.pgn).toBe('PGN');
+    expect(http.calls.map((c) => c.headers.Authorization)).toEqual(['Bearer lip_secret', undefined]);
+  });
+
   it('parses explorer output', () => {
     const r = parseExplorer(
       JSON.stringify({ white: 10, draws: 5, black: 5, moves: [{ san: 'e4', uci: 'e2e4', white: 6, draws: 2, black: 2 }] }),

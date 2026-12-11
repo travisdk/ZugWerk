@@ -101,6 +101,11 @@ export class LichessApi {
       this.opts.onUnauthorized?.();
       if (!this.opts.token?.()) res = await this.http.request(method, url, this.headers(extra));
     }
+    if (res.status === 403 && sent) {
+      // A login without the right scope gets 403 on public data, which Lichess serves to anyone.
+      // Ask again without the token; the user stays signed in.
+      res = await this.http.request(method, url, { ...extra });
+    }
     if (res.status === 200) return res;
     throw new LichessError(`Lichess answered ${res.status} for ${url}`, res.status);
   }

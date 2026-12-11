@@ -178,6 +178,11 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
             </button>
           )}
           {'__TAURI_INTERNALS__' in window && (
+            <button className="btn ghost window-close" onClick={() => void getCurrentWindow().minimize()} aria-label={t('minimizeWindow')} title={t('minimizeWindow')} data-testid="minimize-window">
+              –
+            </button>
+          )}
+          {'__TAURI_INTERNALS__' in window && (
             <button className="btn ghost window-close" onClick={() => void getCurrentWindow().close()} aria-label={t('closeWindow')} title={t('closeWindow')} data-testid="close-window">
               ✕
             </button>

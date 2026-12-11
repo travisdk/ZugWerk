@@ -1,5 +1,7 @@
 import { AddPage } from './Add';
 import { AnalysisPage } from './Analysis';
+import { GameViewPage } from './GameView';
+import { GamesPage } from './Games';
 import { PlayPage } from './Play';
 import { ExtendPage } from './Extend';
 import { BuildPage } from './BuildGuide';
@@ -10,6 +12,7 @@ import { LearnPage } from './Learn';
 import { OpeningPage } from './OpeningPage';
 import { ProblemsPage } from './Problems';
 import { RepertoirePage } from './Repertoire';
+import { CleanUpPage } from './CleanUp';
 import { TacticsPage } from './Tactics';
 import type { Route } from './routes';
 import { SettingsPage } from './Settings';
@@ -37,10 +40,16 @@ export function Screen({ route }: { route: Route }) {
       return <BuildPage key={`${route.path?.join('|') ?? ''}|${route.color ?? ''}`} path={route.path} color={route.color} />;
     case 'extend':
       return <ExtendPage key={`${route.id}|${route.node}`} id={route.id} node={route.node} />;
+    case 'cleanup':
+      return <CleanUpPage key={route.id ?? 'all'} id={route.id} />;
     case 'analysis':
       return <AnalysisPage key={`${route.id ?? ''}|${route.fen ?? ''}|${route.ucis?.join(' ') ?? ''}|${route.pgn?.length ?? ''}|${route.review ?? ''}`} route={route} />;
     case 'play':
-      return <PlayPage key={`${route.fen ?? ''}|${route.ucis?.join(' ') ?? ''}|${route.openingId ?? ''}`} route={route} />;
+      return <PlayPage key={`${route.fen ?? ''}|${route.ucis?.join(' ') ?? ''}|${route.openingId ?? ''}|${route.resumeId ?? ''}`} route={route} />;
+    case 'games':
+      return <GamesPage />;
+    case 'game':
+      return <GameViewPage key={route.id} id={route.id} />;
     case 'problems':
       return <ProblemsPage />;
     case 'settings':

@@ -238,6 +238,19 @@ export class RepertoireBuilder {
   }
 
   private async addUserMove(tree: BuiltTree, node: BuiltNode, p: BuildParams, base: BaseIndex | undefined): Promise<BuiltNode | undefined> {
+    // 0. the position already has the user's move in the tree (reached by another move order): the same move, so the
+    // user has one move per position
+    const sameKey = tree.nodes.find((n) => n.isUserMove && n.parent !== null && positionKey(n.fenBefore) === positionKey(node.fen));
+    if (sameKey) {
+      const mv = playUciNode(node.fen, sameKey.uci);
+      if (mv) {
+        const child = this.attach(tree, node, mv, sameKey.source ?? 'user', true, node.prob);
+        child.cand = sameKey.cand;
+        child.alts = sameKey.alts;
+        this.comment(p, child);
+        return child;
+      }
+    }
     // 1. the study's own move
     const fromBase = base?.moves.get(positionKey(node.fen));
     if (fromBase) {
@@ -317,8 +330,25 @@ export class RepertoireBuilder {
     return node;
   }
 
-  /** Swap the user's move in a position for another candidate and rebuild everything below it. */
+  /**
+   * Swap the user's move in a position for another candidate and rebuild everything below it. The same position
+   * reached another way gets the same move, so the user keeps one move per position.
+   */
   async switchMove(tree: BuiltTree, nodeId: number, candidate: Candidate, p: BuildParams): Promise<BuiltTree> {
+    const old = tree.nodes[nodeId];
+    if (!old?.isUserMove) return tree;
+    const key = positionKey(old.fenBefore);
+    let cur = await this.switchOne(tree, nodeId, candidate, p);
+    for (;;) {
+      const other = cur.nodes.find((n) => n.isUserMove && n.parent !== null && positionKey(n.fenBefore) === key && n.uci !== candidate.uci && n.uci !== '');
+      if (!other) return cur;
+      const next = await this.switchOne(cur, other.id, candidate, p);
+      if (next === cur) return cur; // could not switch: stop rather than loop
+      cur = next;
+    }
+  }
+
+  private async switchOne(tree: BuiltTree, nodeId: number, candidate: Candidate, p: BuildParams): Promise<BuiltTree> {
     const old = tree.nodes[nodeId];
     if (!old?.isUserMove) return tree;
     const mv = playSanNode(old.fenBefore, candidate.san);
@@ -357,7 +387,8 @@ function baseIndex(tree: OpeningTree): BaseIndex {
     idx = { moves: new Map(), comments: new Map() };
     for (const n of tree.nodes) {
       if (n.id === 0) continue;
-      if (n.isUserMove && !idx.moves.has(positionKey(n.fenBefore))) idx.moves.set(positionKey(n.fenBefore), n.san);
+      // the move the user has chosen there (a set-aside one is not the study's move)
+      if (n.isUserMove && n.main !== false && !idx.moves.has(positionKey(n.fenBefore))) idx.moves.set(positionKey(n.fenBefore), n.san);
       if (n.comment && !idx.comments.has(positionKey(n.fen))) idx.comments.set(positionKey(n.fen), n.comment);
     }
     baseCache.set(tree, idx);

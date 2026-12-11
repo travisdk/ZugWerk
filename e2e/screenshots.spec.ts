@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { SIMPLE_WHITE_PGN } from '../tests/fixtures/pgn';
-import { chooseSide, mockNetwork, playExpected, playLearnLine, playMove } from './helpers';
+import { chooseSide, continueAfterImport, mockNetwork, playExpected, playLearnLine, playMove } from './helpers';
 import type { PuzzleFile } from '../src/core/puzzleData';
 
 /** Screenshots for docs/screenshots. They also check that each screen is really showing what it should. */
@@ -41,6 +41,7 @@ test('screenshots of the new screens', async ({ page }) => {
 
   // Learn mode with the Wikibooks box: Black's Advance chapter, at 1...c6
   await page.getByTestId('learn-this').first().click();
+  await continueAfterImport(page);
   await expect(page.getByTestId('learn-board')).toBeVisible();
   await playExpected(page, 'black');
   await expect(page.getByTestId('about-position')).toBeVisible();
