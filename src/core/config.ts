@@ -2,12 +2,10 @@
 export const APP_NAME = 'Zugwerk';
 
 /**
- * Raw URL of curated-authors.json in the project's GitHub repository.
- * TODO: set this once the repository exists (see README, "Curated authors").
- * Until then the fetch fails quietly and the bundled copy is used.
+ * Raw URL of curated-authors.json, fetched only when the user asks for an updated list (Settings). It points at a git
+ * tag, not at main: the tag is moved when the list is updated (see README, "Curated authors").
  */
-export const CURATED_AUTHORS_URL =
-  'https://raw.githubusercontent.com/OWNER/zugwerk/main/curated-authors.json';
+export const CURATED_AUTHORS_URL = 'https://raw.githubusercontent.com/travisdk/zugwerk/authors-v3/src/data/curated-authors.json';
 
 export const LICHESS_BASE = 'https://lichess.org';
 export const LICHESS_EXPLORER = 'https://explorer.lichess.ovh';
@@ -18,6 +16,11 @@ export const GRADE_HARD_MIN_MS = 12000;
 
 /** A card that was failed this many times is a "problem child". */
 export const PROBLEM_FAIL_COUNT = 3;
+
+/** A question missed in Drill comes back after this many other questions (or at the end of the session if fewer are left). */
+export const RELEARN_GAP = 3;
+/** A question is asked at most this many times in one session. After the last miss the right move is shown and it is let go. */
+export const RELEARN_MAX_MISSES = 3;
 
 export const DEFAULT_NEW_PER_DAY = 10;
 export const DEFAULT_RETENTION = 0.9;

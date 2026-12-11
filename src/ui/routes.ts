@@ -9,7 +9,8 @@ export type Route =
   | { name: 'opening'; id: number; switchColor?: boolean }
   | { name: 'add'; prefill?: string }
   | { name: 'learn'; id: number; focusNode?: number }
-  | { name: 'drill'; ids?: number[] }
+  /** `free`: go on past today's limit for new moves ("continue anyway"). */
+  | { name: 'drill'; ids?: number[]; free?: boolean }
   /** Tactics puzzles from an opening: a catalog path with a colour, or one of the user's own openings. */
   | { name: 'tactics'; path?: string[]; color?: Color; openingId?: number }
   /** The guide that builds a repertoire from what is played; path and colour prefill the first step. */

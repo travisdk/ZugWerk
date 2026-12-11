@@ -157,6 +157,10 @@ is the only place that knows UCI; the rest of the app uses `analyse()`, which te
 `zugwerk --engine-selftest` starts the app, runs the engine on a mate in one inside the system web
 view, prints `ENGINE-SELFTEST OK ...` and exits: a way to check an installed or freshly built app.
 
+## Curated authors
+
+The app suggests a short list of Lichess study authors (`src/data/curated-authors.json`). The list that comes with the app is used as it is. The app never fetches the list on its own: in Settings, "Check for an updated author list" fetches it once, when you ask. The address (`CURATED_AUTHORS_URL` in `src/core/config.ts`) points at a git tag, `authors-v3`, not at `main`, so a fetched list is always one that was reviewed at the time the tag was set. When the list is updated, move the tag to the commit with the new list. A file that cannot be read is never used, and a failed check leaves the list in use unchanged.
+
 ## Linux packages
 
 `pnpm tauri build` produces `.deb`, `.rpm`, an AppImage and a pacman package. **On Debian, Ubuntu and

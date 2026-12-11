@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { APP_NAME, CURATED_AUTHORS_URL } from './core/config';
-import { loadCuratedAuthors } from './core/authors';
+import { APP_NAME } from './core/config';
+import { storedCuratedList } from './core/authors';
 import type { Catalog } from './core/catalog';
 import { Indexer } from './core/indexer';
 import type { IndexProgress } from './core/indexer';
@@ -13,7 +13,7 @@ import { createAuth } from './data/authEnv';
 import { createHttp } from './data/http';
 import { Repos } from './data/repositories';
 import type { Settings } from './data/repositories';
-import bundledAuthors from './data/curated-authors.json';
+import { bundledCurated } from './data/curatedBundled';
 import { makeT } from './i18n';
 import { Screen } from './ui/pages';
 import { AppContext } from './ui/app';
@@ -118,7 +118,8 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
     const timer = setTimeout(async () => {
       setIndexPhase('running');
       try {
-        const list = await loadCuratedAuthors(http, CURATED_AUTHORS_URL, bundledAuthors as never);
+        // no network here: the list the user has (fetched on request, or the bundled one) is only synced into the database
+        const list = await storedCuratedList(repos.settings, bundledCurated);
         await repos.authors.syncCurated(list.authors, Date.now());
         const names = await repos.authors.enabledUsernames(settingsRef.current.indexCurated);
         if (signal.aborted || names.length === 0) return;
@@ -146,9 +147,9 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
       clearTimeout(timer);
       clearTimeout(bumpTimer);
     };
-  }, [api, catalog, http, repos, reindexKey, settings.indexCurated]);
+  }, [api, catalog, repos, reindexKey, settings.indexCurated]);
 
-  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, engine, makeExplorer, auth, authState, route, go, back, version, bump, indexing, indexPhase, setIndexFocus, reindex };
+  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, http, engine, makeExplorer, auth, authState, route, go, back, version, bump, indexing, indexPhase, setIndexFocus, reindex };
   const nav = (name: Route['name'], label: string, extra?: string) => (
     <button className={`nav-item ${route.name === name ? 'active' : ''}`} onClick={() => go({ name } as Route)} data-testid={`nav-${name}`}>
       {label}

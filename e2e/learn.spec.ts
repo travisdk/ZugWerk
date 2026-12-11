@@ -60,7 +60,7 @@ test('Englund as White: the side is asked, never guessed; Learn is played by han
   await expect(prompt(page)).toHaveAttribute('data-phase', 'waiting');
   await expect(prompt(page)).toHaveAttribute('data-arrow', 'true');
   await expect(prompt(page)).toHaveAttribute('data-expected', 'd2d4');
-  await expect(prompt(page)).toContainText('Round 1 of 2');
+  await expect(prompt(page)).toContainText('Round 1 of 3');
   await expect(prompt(page)).toContainText('Play the move shown by the arrow.');
   await expect(page.getByTestId('learn-next')).toHaveCount(0);
   await page.keyboard.press('ArrowRight'); // does nothing: the moves are mine to play
@@ -96,7 +96,11 @@ test('Englund as White: the side is asked, never guessed; Learn is played by han
   await expect(prompt(page)).toHaveAttribute('data-arrow', 'false');
   expect(await counts(page)).toMatchObject({ cards: 0, learned: 0 }); // still not learned: it needed the arrow
 
-  // played from memory: done, and only now are the moves ready for Drill
+  // played from memory: round three starts from the beginning of the line, and only then are the moves ready for Drill
+  await playMove(page, 'learn-board', 'd2', 'd4');
+  await expect(prompt(page)).toHaveAttribute('data-round', '3', { timeout: 10_000 });
+  await expect(prompt(page)).toContainText('Round 3 of 3');
+  expect(await counts(page)).toMatchObject({ cards: 0, learned: 0 });
   await playMove(page, 'learn-board', 'd2', 'd4');
   await expect(page.getByTestId('line-done')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('line-done')).toContainText('1 move added to your practice.');
@@ -171,6 +175,8 @@ test('Show move in the round from memory: the round does not count, and it is pl
   await expect(prompt(page)).toHaveAttribute('data-phase', 'waiting', { timeout: 10_000 });
   await expect(prompt(page)).toHaveAttribute('data-arrow', 'false');
   expect((await counts(page)).learned).toBe(0);
+  await playMove(page, 'learn-board', 'd2', 'd4'); // the round is clean now: round three
+  await expect(prompt(page)).toHaveAttribute('data-round', '3', { timeout: 10_000 });
   await playMove(page, 'learn-board', 'd2', 'd4');
   await expect(page.getByTestId('line-done')).toBeVisible({ timeout: 10_000 });
   expect((await counts(page)).learned).toBe(1);

@@ -126,6 +126,11 @@ button.card:hover { transform: translateY(-2px); }
 .train-hero { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 1.5rem 2rem; box-shadow: var(--shadow); }
 .big-number { font-size: 3.2rem; font-weight: 800; line-height: 1; color: var(--accent-strong); }
 .train-hero .hint { flex-basis: 100%; }
+.plan-title { margin: 0 0 0.2rem; font-size: 1.1rem; }
+.plan-list { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.15rem; }
+.plan-list strong { color: var(--accent-strong); }
+.plan-actions { display: flex; flex-direction: column; gap: 0.6rem; align-items: stretch; }
+.train-hero > p.lead { flex-basis: 100%; margin: 0; }
 .search { position: relative; margin-bottom: 1.4rem; max-width: 640px; }
 .search input { width: 100%; padding: 1rem 1.2rem; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); font-size: 1.1rem; }
 .search input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 4px var(--accent-soft); }
@@ -430,3 +435,12 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .cleanup-body { display: flex; gap: 1.25rem; align-items: flex-start; flex-wrap: wrap; }
 .cleanup-options { list-style: none; margin: 0; padding: 0; }
 .cleanup-options li { margin: 0.5rem 0; display: flex; align-items: center; gap: 0.5rem; }
+.line-status-list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.3rem; }
+.line-status-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }
+.pill.line-stuck { background: #fbe9e4; color: #8a2e14; }
+.pill.line-known { background: var(--accent-soft); color: var(--accent-strong); }
+.drill-context { margin: 0.4rem 0 0; }
+.explain-box { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 0.7rem 0.9rem; margin: 0.6rem 0; font-size: 0.95rem; }
+.explain-box p { margin: 0.25rem 0 0; }
+.explain-head { font-weight: 700; }
+.curated-update { display: grid; gap: 0.4rem; justify-items: start; margin: 0.6rem 0; }

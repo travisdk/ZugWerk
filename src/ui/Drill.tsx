@@ -17,6 +17,7 @@ import { setSoundEnabled, sounds } from './sound';
 import { WhyPanel } from './Why';
 import type { WhyMove } from './Why';
 import { isGentle, judgeMove } from '../core/moveJudge';
+import { blendPlan, seededRandom } from '../core/blend';
 
 const AUTO_MOVE_MS = 260;
 
@@ -29,7 +30,7 @@ interface Loaded {
   tactics: PuzzleCardRow[];
 }
 
-export function DrillPage({ ids }: { ids?: number[] }) {
+export function DrillPage({ ids, free = false }: { ids?: number[]; free?: boolean }) {
   const { repos, settings, go, bump } = useApp();
   const [stage, setStage] = useState<'openings' | 'tactics'>('openings');
   const [gen, setGen] = useState(0);
@@ -43,9 +44,10 @@ export function DrillPage({ ids }: { ids?: number[] }) {
       if (tree) trees.set(r.id, tree);
     }
     const openings = await repos.cards.loadAll(pool, trees);
-    const plan = planDrill(openings, { now, newPerDay: settings.newPerDay, newDoneToday: await repos.cards.newStartedToday(now) });
+    // lines are mixed, and some start in the middle: a new mix each time the session is opened
+    const plan = blendPlan(planDrill(openings, { now, newPerDay: free ? Infinity : settings.newPerDay, newDoneToday: await repos.cards.newStartedToday(now) }), seededRandom(Math.floor(Math.random() * 2 ** 32)));
     let tactics: PuzzleCardRow[] = [];
-    if (!ids) {
+    if (!ids && !free) {
       const due = await repos.puzzles.due(now);
       tactics = due.slice(0, tacticsQuota(due.length, await repos.puzzles.reviewsToday(now), settings.tacticsPerDay));
     }
@@ -118,8 +120,9 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
     }
     const o = openings.get(s.openingId)!;
     if (session.atLineStart) {
-      setFen(o.tree.startFen);
-      setPath([o.tree.startFen]);
+      const startFen = session.lineStartFen ?? o.tree.startFen;
+      setFen(startFen);
+      setPath([startFen]);
       setLastMove(undefined);
       setOrientation(o.color);
       setOpeningName(o.name);
@@ -198,7 +201,7 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
         setFen(s.node.fenBefore);
         const sq = sanToSquares(s.node.fenBefore, out.expected);
         if (sq) setArrow(sq);
-        setFeedback({ kind: 'bad', text: t('notQuite', { move: out.expected }) });
+        setFeedback({ kind: 'bad', text: out.released ? t('relearnReleased', { move: out.expected }) : t('notQuite', { move: out.expected }) });
         setPhase('revealed');
         setWrong((w) => w ?? { mine: { san: played.san, uci: played.uci, fen: played.fen }, nodeId: s.node.id, openingId: s.openingId, fenBefore: s.node.fenBefore, repertoire: { san: s.node.san, uci: s.node.uci } });
       }
@@ -270,6 +273,11 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
             <Board fen={fen} orientation={flip.orientation} lastMove={lastMove} arrow={arrow} interactive={interactive} nonce={nonce} testId="drill-board" />
           </div>
           <YouAreIn fens={path} />
+          {session.contextText && (
+            <p className="muted small drill-context" data-testid="drill-context">
+              {t('drillContext', { moves: session.contextText })}
+            </p>
+          )}
           {phase !== 'ask' && phase !== 'auto' && <PositionActions fen={fen} />}
           <ProgressBar value={progress.total ? progress.done / progress.total : 0} label={t('progress')} />
         </div>

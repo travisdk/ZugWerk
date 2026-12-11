@@ -5,8 +5,10 @@ import type { Locator, Page } from '@playwright/test';
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { makeSquare, makeUci, parseUci } from 'chessops/util';
-import { continueAfterImport, mockNetwork, playExpected, playMove } from './helpers';
+import { SAN_SQUARES, continueAfterImport, mockNetwork, playExpected, playMove } from './helpers';
 import type { PuzzleFile } from '../src/core/puzzleData';
+import { treeFromPgn } from '../src/core/pgn';
+import { SIMPLE_WHITE_PGN } from '../tests/fixtures/pgn';
 
 test.beforeEach(async ({ page }) => {
   await mockNetwork(page);
@@ -280,4 +282,38 @@ test('tactics: failed puzzles come back in "Train now", a few a day', async ({ p
   await expect(page.getByTestId('tactics-summary')).toContainText('1 of 1 puzzle solved without a mistake');
   await page.getByTestId('summary-done').click();
   await expect(page.getByTestId('repertoire-empty')).toBeVisible(); // nothing due, and still no opening
+});
+
+test("today's plan on the front page: a due repetition first, then a new move", async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('nav-home')).toBeVisible();
+  // an opening with seven of White's moves, all new but 1.e4, which is due for a repetition
+  const tree = treeFromPgn(SIMPLE_WHITE_PGN, 'white')!;
+  await page.evaluate(async (t) => {
+    const z = (window as unknown as { __zugwerk: { repos: { openings: { create(i: object, tree: unknown, now: number): Promise<number> }; cards: { ensureCards(id: number, idxs: number[], now: number): Promise<number> }; db: { execute(sql: string, p?: unknown[]): Promise<unknown> } }; bump(): void } }).__zugwerk;
+    const now = Date.now();
+    const id = await z.repos.openings.create({ name: 'Italian', color: 'white', sourceKind: 'pgn' }, t, now);
+    const mine = t.nodes.filter((n: { isUserMove: boolean }) => n.isUserMove).map((n: { id: number }) => n.id);
+    await z.repos.cards.ensureCards(id, mine, now);
+    await z.repos.db.execute(`UPDATE review_card SET reps = 1, state = 2, scheduled_days = 3, stability = 3, difficulty = 5, due = ?, last_review = ? WHERE user_opening_id = ? AND node_idx = 1`, [now - 86_400_000, now - 2 * 86_400_000, id]);
+    z.bump();
+  }, tree);
+  await page.getByTestId('nav-home').click();
+  await expect(page.getByTestId('plan-reviews')).toContainText('1');
+  await expect(page.getByTestId('plan-new')).toContainText('6');
+  await expect(page.getByTestId('train-now')).toBeEnabled();
+
+  await page.getByTestId('train-now').click();
+  // the repetition comes first: 1.e4
+  const prompt = page.getByTestId('drill-prompt');
+  await expect(prompt).toHaveAttribute('data-phase', 'ask', { timeout: 15_000 });
+  expect(await prompt.getAttribute('data-expected')).toBe('e4');
+  await playMove(page, 'drill-board', ...SAN_SQUARES.e4!);
+  await expect(page.getByTestId('drill-progress')).toHaveText('1 of 7', { timeout: 15_000 });
+  // then a new move
+  await expect(prompt).toHaveAttribute('data-phase', 'ask', { timeout: 15_000 });
+  const next = (await prompt.getAttribute('data-expected')) ?? '';
+  expect(['Nf3', 'Bc4', 'c3', 'd4', 'Ng5', 'exd5']).toContain(next);
+  await playMove(page, 'drill-board', ...SAN_SQUARES[next]!);
+  await expect(page.getByTestId('drill-progress')).toHaveText('2 of 7', { timeout: 15_000 });
 });

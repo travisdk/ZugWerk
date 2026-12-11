@@ -3,7 +3,9 @@ import { gradeAnswer } from './grading';
 import { endOfLocalDay, isNewCard, reviewCard } from './srs';
 import type { CardState, RatingName, ReviewLogData } from './srs';
 import { isSetAside, positionKey, trainableNodeIds } from './repertoireChoice';
-import { buildLines } from './tree';
+import { buildLines, pathTo } from './tree';
+import { RelearnQueue } from './relearn';
+import { movesText } from './blend';
 import type { Color, MoveNodeData, OpeningTree } from './types';
 
 export interface DrillCard {
@@ -40,6 +42,13 @@ export interface DrillItem {
   ask: Set<number>;
   reviews: number;
   fresh: number;
+  /** A question missed earlier in this session, asked again (played from the start of the line). */
+  relearn?: boolean;
+  /**
+   * Where the line starts, as an index into `nodes`: the moves before it are shown as context, not played. Default 0,
+   * the start of the line. No question of the line comes before it.
+   */
+  start?: number;
 }
 
 export interface DrillPlan {
@@ -193,6 +202,8 @@ export interface AnswerOutcome {
    * the user is asked for the chosen move (`expected`) again.
    */
   gentle?: boolean;
+  /** A wrong answer that will not come back in this session: the move was missed for the last time. */
+  released?: boolean;
 }
 
 export interface SessionSummary {
@@ -236,6 +247,10 @@ export class DrillSession {
   readonly records: ReviewRecord[] = [];
   private askedTotal: number;
   private askedDone = 0;
+  /** Nodes whose first answer has been graded: later answers in this session (relearning) are not graded. */
+  private graded = new Set<number>();
+  /** Missed questions that come back later in this session. */
+  private queue = new RelearnQueue<DrillItem>();
 
   constructor(
     readonly plan: DrillPlan,
@@ -243,6 +258,7 @@ export class DrillSession {
     private readonly retention: number,
   ) {
     this.askedTotal = plan.items.reduce((s, it) => s + it.ask.size, 0);
+    this.nodeIdx = plan.items[0]?.start ?? 0;
   }
 
   get progress() {
@@ -257,25 +273,55 @@ export class DrillSession {
 
   /** True when a new line starts at the current step (UI resets the board). */
   get atLineStart(): boolean {
-    return this.nodeIdx === 0;
+    return this.nodeIdx === (this.plan.items[this.itemIdx]?.start ?? 0);
+  }
+
+  /** The position the current line starts from: the start of the line, or the position after its context moves. */
+  get lineStartFen(): string | undefined {
+    const item = this.plan.items[this.itemIdx];
+    const tree = item && this.openings.get(item.openingId)?.tree;
+    if (!item || !tree) return undefined;
+    const start = item.start ?? 0;
+    return start > 0 ? tree.nodes[item.nodes[start - 1]!]!.fen : tree.startFen;
+  }
+
+  /** The moves before the current line's first question, as text ("1. e4 e5 2. Nf3"); empty when it starts at its first move. */
+  get contextText(): string {
+    const item = this.plan.items[this.itemIdx];
+    const tree = item && this.openings.get(item.openingId)?.tree;
+    if (!item || !tree || !item.start) return '';
+    return movesText(tree, item.nodes.slice(0, item.start));
   }
 
   current(): Step {
     for (;;) {
       const item = this.plan.items[this.itemIdx];
-      if (!item) return { kind: 'done' };
+      if (!item) {
+        // end of the session: misses still waiting come back now, so none is left unasked
+        const rest = this.queue.takeAll();
+        if (rest.length === 0) return { kind: 'done' };
+        this.plan.items.push(...rest);
+        continue;
+      }
       const tree = this.openings.get(item.openingId)!.tree;
       const nodeId = item.nodes[this.nodeIdx];
       if (nodeId === undefined) {
         this.itemIdx++;
-        this.nodeIdx = 0;
+        this.admitDue();
+        this.nodeIdx = this.plan.items[this.itemIdx]?.start ?? 0;
         continue;
       }
       const node = tree.nodes[nodeId]!;
-      // A move already answered in this session (as another line's question) is not asked again.
-      if (item.ask.has(nodeId) && (this.revealed || !this.answered.has(nodeId))) return { kind: 'ask', node, openingId: item.openingId, revealed: this.revealed };
+      // A move already answered in this session (as another line's question) is not asked again, unless it is a relearn.
+      if (item.ask.has(nodeId) && (item.relearn || this.revealed || !this.answered.has(nodeId))) return { kind: 'ask', node, openingId: item.openingId, revealed: this.revealed };
       return { kind: 'auto', node, openingId: item.openingId };
     }
+  }
+
+  /** A missed question that is due is put in next, at the start of the line where the session is now. */
+  private admitDue() {
+    const due = this.queue.takeDue(this.askedDone);
+    if (due) this.plan.items.splice(this.itemIdx, 0, due);
   }
 
   /** Consume an automatic move (the UI has played it on the board). */
@@ -325,12 +371,15 @@ export class DrillSession {
     this.wrongAttempts++;
     const rec = this.grade(opening, s.node.id, elapsedMs, now);
     this.revealed = true;
-    return { correct: false, ...base, record: rec };
+    const again = this.queueAgain(opening, s.node.id);
+    return { correct: false, ...base, record: rec, released: !again };
   }
 
   /** Grade one node on this question's timing and hints. Nodes without a card (not trained) are not graded. */
   private grade(opening: DrillOpening, nodeId: number, elapsedMs: number, now: number): ReviewRecord | undefined {
     this.answered.add(nodeId);
+    if (this.graded.has(nodeId)) return undefined; // only the first answer of a session is graded (FSRS)
+    this.graded.add(nodeId);
     const card = opening.cards.get(nodeId);
     if (!card) return undefined;
     const rating = gradeAnswer({ wrongAttempts: this.wrongAttempts, hintUsed: this.hintUsed, elapsedMs });
@@ -356,6 +405,12 @@ export class DrillSession {
     return rec;
   }
 
+  /** A miss: the question is asked again later in this session. False when it has been missed too often (let go). */
+  private queueAgain(opening: DrillOpening, nodeId: number): boolean {
+    const item: DrillItem = { openingId: opening.id, nodes: pathTo(opening.tree, nodeId), ask: new Set([nodeId]), reviews: 0, fresh: 0, relearn: true };
+    return this.queue.miss(`${opening.id}:${nodeId}`, this.askedDone, item);
+  }
+
   private finishQuestion() {
     this.revealed = false;
     this.wrongAttempts = 0;
@@ -367,12 +422,12 @@ export class DrillSession {
 
   /** Questions still to come, counted from the current step. */
   private recount() {
-    let total = this.askedDone;
+    let total = this.askedDone + this.queue.size;
     this.plan.items.forEach((item, i) => {
       if (i < this.itemIdx) return;
       item.nodes.forEach((n, k) => {
         if (i === this.itemIdx && k < this.nodeIdx) return;
-        if (item.ask.has(n) && !this.answered.has(n)) total++;
+        if (item.ask.has(n) && (item.relearn || !this.answered.has(n))) total++;
       });
     });
     this.askedTotal = total;

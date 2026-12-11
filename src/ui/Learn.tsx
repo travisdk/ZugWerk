@@ -27,6 +27,10 @@ import { ExtensionBox, useSuggestion } from './extendUi';
 import { SOURCE_KEY } from './sourceText';
 import { useAsync, useKeys } from './hooks';
 import { sounds, setSoundEnabled } from './sound';
+import { introForLine, whyForMove } from '../core/explain';
+import { loadWikiIndex } from '../data/wikibooks';
+import type { WikiIndex } from '../core/wikibooks';
+import { teaser } from '../core/sentences';
 
 interface LearnData {
   row: UserOpeningRow;
@@ -103,6 +107,14 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
   const [meetNote, setMeetNote] = useState(false);
   const marking = useRef(false);
   const flip = useFlip(row.color);
+  const [wiki, setWiki] = useState<WikiIndex | undefined>();
+  useEffect(() => {
+    let alive = true;
+    void loadWikiIndex().then((idx) => alive && setWiki(idx));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   setSoundEnabled(settings.sound);
   const line = lines[lineIdx];
@@ -112,6 +124,10 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
   flowRef.current = flow;
   const movesRef = useRef(moves);
   movesRef.current = moves;
+  // the idea of the line, shown before its first move; and the "why" of the move just played
+  const intro = useMemo(() => (wiki && line ? introForLine(tree, nodes, wiki) : undefined), [wiki, tree, nodes, line]);
+  const firstUserAt = nodes.findIndex((n, i) => i >= flow.from && tree.nodes[n]!.isUserMove);
+  const introShown = !!intro && flow.pass === 1 && firstUserAt >= 0 && flow.step <= firstUserAt;
 
   const next = pending(moves, flow);
   const waiting = flow.status === 'playing' && next === 'user';
@@ -123,6 +139,7 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
   const fen = fens.at(-1)!;
   const lastNode = flow.step > 0 ? tree.nodes[nodes[flow.step - 1]!]! : undefined;
   const lastMove: [string, string] | undefined = lastNode ? [lastNode.uci.slice(0, 2), lastNode.uci.slice(2, 4)] : undefined;
+  const why = wiki && lastNode ? whyForMove(lastNode, wiki) : undefined;
   const expected = waiting && pendingNode ? sanToSquares(pendingNode.fenBefore, pendingNode.san) : undefined;
   const arrow = expected && arrowOn ? expected : undefined;
 
@@ -248,7 +265,7 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
   const sanList = nodes.slice(0, flow.step).map((nid, i) => ({ i, n: tree.nodes[nid]! }));
   const prompt =
     flow.status === 'roundEnd'
-      ? t(flow.outcome === 'repeat' ? 'learnRoundRepeat' : 'learnRoundNext')
+      ? t(flow.outcome === 'repeat' ? 'learnRoundRepeat' : flow.passes === 3 && flow.pass === 2 ? 'learnRoundLast' : 'learnRoundNext')
       : msg === 'wrong'
         ? t('learnWrong')
         : msg === 'gentle' && pendingNode
@@ -278,6 +295,15 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
             <Board fen={fen} orientation={flip.orientation} lastMove={lastMove} shapes={arrow ? undefined : curNode.shapes} arrow={arrow} interactive={interactive} nonce={nonce} testId="learn-board" />
           </div>
           <YouAreIn fens={fens} />
+          {why && (
+            <div className="explain-box" data-testid="why-box" data-source={why.source}>
+              <div className="explain-head">{t('whyHeading')}</div>
+              {teaser(why.text).head.map((p, i) => (
+                <p key={i}>{p}</p>
+              ))}
+              {why.source === 'wikibooks' && <p className="muted small">{t('wikiCredit')}</p>}
+            </div>
+          )}
           <PositionActions fen={fen} startFen={tree.startFen} ucis={nodes.slice(0, flow.step).map((i) => tree.nodes[i]!.uci)} />
           <ProgressBar value={lineNo / lines.length} label={t('progress')} />
         </div>
@@ -286,6 +312,15 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
             <p className="extend-box" role="status" data-testid="meet-note">
               {t('meetNote', { side: t(row.color === 'white' ? 'whiteLc' : 'blackLc') })}
             </p>
+          )}
+          {introShown && intro && (
+            <div className="explain-box" data-testid="line-intro" data-source={intro.source}>
+              <div className="explain-head">{t('introHeading')}</div>
+              {teaser(intro.text).head.map((p, i) => (
+                <p key={i}>{p}</p>
+              ))}
+              {intro.source === 'wikibooks' && <p className="muted small">{t('wikiCredit')}</p>}
+            </div>
           )}
           <div
             className={`learn-prompt ${msg === 'wrong' ? 'bad' : ''}`}

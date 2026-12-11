@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrowVisible, attempt, autoStep, back, isLearned, nextRound, normalisePasses, pending, show, startLine } from '../src/core/learnFlow';
+import { LEARN_PASSES_DEFAULT, arrowVisible, attempt, autoStep, back, isLearned, nextRound, normalisePasses, pending, show, startLine } from '../src/core/learnFlow';
 import type { FlowMove, FlowState } from '../src/core/learnFlow';
 import { meetsOpening, viewOrientation } from '../src/core/colors';
 import { canImport, prepareCandidates } from '../src/data/importer';
@@ -70,7 +70,7 @@ describe('Learn flow', () => {
   });
 
   it('a miss in the second round brings the arrow up, and the round is then played again without it', () => {
-    let s = nextRound(line, playRound(startLine(line)));
+    let s = nextRound(line, playRound(startLine(line, { passes: 2 })));
     s = autoStep(line, s);
     const r = attempt(line, s, 'a6');
     expect(r.result).toBe('wrong');
@@ -86,7 +86,7 @@ describe('Learn flow', () => {
   });
 
   it('"Show move" plays the user\'s move, but the round then does not count as played from memory', () => {
-    let s = nextRound(line, playRound(startLine(line)));
+    let s = nextRound(line, playRound(startLine(line, { passes: 2 })));
     s = autoStep(line, s);
     s = show(line, s);
     expect(s.step).toBe(2);
@@ -96,7 +96,7 @@ describe('Learn flow', () => {
   });
 
   it('moves count as learned only after the round without the arrow, never after the first', () => {
-    let s = startLine(line);
+    let s = startLine(line, { passes: 2 });
     s = playRound(s, { 1: 'a6', 3: 'h6' }); // misses in round one do not matter
     expect(s.outcome).toBe('next');
     expect(isLearned(s)).toBe(false);
@@ -114,7 +114,7 @@ describe('Learn flow', () => {
   });
 
   it('goes back to the position before the user\'s last move, and replays from there', () => {
-    let s = startLine(line);
+    let s = startLine(line, { passes: 2 });
     s = playRound({ ...s, step: 0 }); // finished round, to get a state in the middle:
     s = nextRound(line, s);
     s = autoStep(line, s); // d4
@@ -130,7 +130,7 @@ describe('Learn flow', () => {
   });
 
   it('a shared beginning that was already gone through is skipped: rounds start after it', () => {
-    let s = startLine(line, { from: 3 });
+    let s = startLine(line, { from: 3, passes: 2 });
     expect(s.step).toBe(3);
     expect(pending(line, s)).toBe('user'); // Nc6
     s = playRound(s);
@@ -141,16 +141,11 @@ describe('Learn flow', () => {
   });
 
   it('is done at the end of a line, and no more moves are accepted', () => {
-    const done = playRound(nextRound(line, playRound(startLine(line))));
+    const done = playRound(nextRound(line, playRound(startLine(line, { passes: 2 }))));
     expect(attempt(line, done, 'Qe7').result).toBe('ignored');
     expect(back(line, done)).toEqual(done);
   });
 
-  it('rounds default to two and accept 1 or 2', () => {
-    expect(normalisePasses(undefined)).toBe(2);
-    expect(normalisePasses(1)).toBe(1);
-    expect(normalisePasses(7)).toBe(2);
-  });
 });
 
 describe('Choosing a side', () => {
@@ -189,5 +184,65 @@ describe('Choosing a side', () => {
     expect(viewOrientation(saved, false)).toBe('white');
     expect(viewOrientation(saved, true)).toBe('black');
     expect(saved).toBe('white');
+  });
+
+  it('three rounds by default, and the 1 and 2 choices stay; anything else is the default', () => {
+    expect(LEARN_PASSES_DEFAULT).toBe(3);
+    expect(normalisePasses(1)).toBe(1);
+    expect(normalisePasses(2)).toBe(2);
+    expect(normalisePasses(3)).toBe(3);
+    expect(normalisePasses(undefined)).toBe(3);
+    expect(normalisePasses(0)).toBe(3);
+    expect(normalisePasses('2')).toBe(3);
+    expect(startLine(line).passes).toBe(3);
+  });
+
+  it('the third round goes through the whole line from its first move, without the arrow', () => {
+    // the line shares its first three moves with the line before: rounds one and two start after them
+    let s = startLine(line, { from: 3, passes: 3 });
+    s = playRound(s);
+    expect(s).toMatchObject({ outcome: 'next', pass: 1 });
+    s = nextRound(line, s);
+    expect(s).toMatchObject({ pass: 2, step: 3, from: 3 });
+    s = playRound(s);
+    expect(s).toMatchObject({ outcome: 'next', pass: 2 });
+    expect(isLearned(s)).toBe(false); // not learned until the round from memory is played
+    s = nextRound(line, s);
+    expect(s).toMatchObject({ pass: 3, step: 0, from: 0 });
+    expect(arrowVisible(s)).toBe(false);
+    expect(back(line, s).step).toBe(0); // nothing before the start of the line to go back to
+    s = playRound(s);
+    expect(s).toMatchObject({ status: 'done', outcome: 'learned' });
+    expect(isLearned(s)).toBe(true);
+  });
+
+  it('a miss in the third round is played again from the start, and nothing is learned until a clean round', () => {
+    let s = nextRound(line, playRound(startLine(line, { passes: 3 })));
+    s = nextRound(line, playRound(s));
+    expect(s.pass).toBe(3);
+    s = autoStep(line, s);
+    const miss = attempt(line, s, 'a6');
+    expect(miss.result).toBe('wrong');
+    s = miss.state; // a wrong move in round three: no arrow, nothing shows
+    expect(arrowVisible(s)).toBe(false);
+    s = playRound(s);
+    expect(s).toMatchObject({ status: 'roundEnd', outcome: 'repeat', pass: 3 });
+    expect(isLearned(s)).toBe(false);
+    s = nextRound(line, s);
+    expect(s).toMatchObject({ pass: 3, step: 0 });
+    expect(isLearned(playRound(s))).toBe(true);
+  });
+
+  it('a second round that needed help is played again before the third one starts', () => {
+    let s = nextRound(line, playRound(startLine(line, { passes: 3 })));
+    s = autoStep(line, s);
+    s = show(line, s); // the app plays the user's move in round two
+    s = playRound(s);
+    expect(s).toMatchObject({ status: 'roundEnd', outcome: 'repeat', pass: 2 });
+    s = nextRound(line, s);
+    expect(s).toMatchObject({ pass: 2, step: 0 }); // the same round again, not round three
+    s = playRound(s);
+    expect(s).toMatchObject({ outcome: 'next', pass: 2 });
+    expect(nextRound(line, s).pass).toBe(3);
   });
 });

@@ -35,7 +35,7 @@ export function Screen({ route }: { route: Route }) {
     case 'learn':
       return <LearnPage id={route.id} focusNode={route.focusNode} />;
     case 'drill':
-      return <DrillPage key={route.ids?.join(',') ?? 'all'} ids={route.ids} />;
+      return <DrillPage key={`${route.ids?.join(',') ?? 'all'}${route.free ? '-free' : ''}`} ids={route.ids} free={route.free} />;
     case 'build':
       return <BuildPage key={`${route.path?.join('|') ?? ''}|${route.color ?? ''}`} path={route.path} color={route.color} />;
     case 'extend':

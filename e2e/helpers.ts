@@ -190,7 +190,8 @@ export async function playExpected(page: Page, orientation: 'white' | 'black' = 
 /** In Learn: play a line through, round after round, until it is done ("Line complete"). */
 export async function playLearnLine(page: Page, orientation: 'white' | 'black' = 'white') {
   const prompt = page.getByTestId('learn-prompt');
-  for (let guard = 0; guard < 200; guard++) {
+  // three rounds by default: a line takes a few hundred polls
+  for (let guard = 0; guard < 600; guard++) {
     const phase = await prompt.getAttribute('data-phase');
     if (phase === 'done') return;
     if (phase === 'waiting') await playExpected(page, orientation);

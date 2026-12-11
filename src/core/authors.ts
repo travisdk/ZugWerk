@@ -49,16 +49,43 @@ export function parseCuratedAuthors(json: string): CuratedList | undefined {
   };
 }
 
-/** Fetch the list from the project repository; fall back to the bundled copy on any failure. */
-export async function loadCuratedAuthors(http: HttpClient, url: string, bundled: CuratedList): Promise<CuratedList> {
-  try {
-    const res = await http.request('GET', url);
-    if (res.status === 200) {
-      const parsed = parseCuratedAuthors(await res.text());
-      if (parsed && parsed.authors.length > 0) return parsed;
-    }
-  } catch {
-    /* offline or repo not published yet */
+/** Settings keys for the copy of the list the user has fetched, and when it was fetched (ms since epoch). */
+export const CURATED_RAW_KEY = 'curatedAuthorsRaw';
+export const CURATED_FETCHED_KEY = 'curatedAuthorsFetchedAt';
+
+/**
+ * The list the app uses: the copy the user fetched earlier, if it is still valid, else the bundled copy. A stored copy
+ * that does not parse is ignored, so it can never take the working list away.
+ */
+export async function storedCuratedList(store: { getRaw(key: string): Promise<unknown> }, bundled: CuratedList): Promise<CuratedList> {
+  const raw = await store.getRaw(CURATED_RAW_KEY);
+  if (typeof raw === 'string') {
+    const parsed = parseCuratedAuthors(raw);
+    if (parsed && parsed.authors.length > 0) return parsed;
   }
   return bundled;
+}
+
+export type CuratedCheck =
+  | { kind: 'updated'; raw: string; list: CuratedList }
+  | { kind: 'same'; raw: string }
+  | { kind: 'failed' };
+
+/**
+ * Fetch the list when the user asks for it. Offline, a repository or tag that does not exist (404), a bad status, an
+ * unreadable file or an empty list all give 'failed': nothing is changed, and nothing about the error is shown.
+ */
+export async function checkCuratedAuthors(http: HttpClient, url: string, current: CuratedList): Promise<CuratedCheck> {
+  let raw: string;
+  try {
+    const res = await http.request('GET', url);
+    if (res.status !== 200) return { kind: 'failed' };
+    raw = await res.text();
+  } catch {
+    return { kind: 'failed' };
+  }
+  const list = parseCuratedAuthors(raw);
+  if (!list || list.authors.length === 0) return { kind: 'failed' };
+  const same = JSON.stringify([list.version, list.updated, list.authors]) === JSON.stringify([current.version, current.updated, current.authors]);
+  return same ? { kind: 'same', raw } : { kind: 'updated', raw, list };
 }

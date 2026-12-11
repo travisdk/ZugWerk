@@ -4,6 +4,10 @@ import { authorUrl } from '../core/lichess';
 import { languages } from '../i18n';
 import type { Lang } from '../i18n';
 import type { Settings } from '../data/repositories';
+import { normalisePasses } from '../core/learnFlow';
+import { CURATED_AUTHORS_URL } from '../core/config';
+import { CURATED_FETCHED_KEY, CURATED_RAW_KEY, checkCuratedAuthors, storedCuratedList } from '../core/authors';
+import { bundledCurated } from '../data/curatedBundled';
 import { COVERAGES, LEVELS } from '../core/levels';
 import type { MoveNotation } from '../core/figurines';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -16,15 +20,42 @@ import { useAsync } from './hooks';
 const THEMES: Settings['boardTheme'][] = ['green', 'brown', 'blue', 'grey'];
 
 export function SettingsPage() {
-  const { settings, setSetting, t, repos, reindex, version, bump } = useApp();
+  const { settings, setSetting, t, repos, reindex, version, bump, http } = useApp();
   const [newAuthor, setNewAuthor] = useState('');
   const [authorError, setAuthorError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [checkMessage, setCheckMessage] = useState('');
   const { data } = useAsync(async () => {
     const authors = await repos.authors.list();
     const counts = new Map<string, number>();
     for (const a of authors) counts.set(a.username, await repos.studies.authorStudyCount(a.username));
-    return { authors, counts, progress: await repos.studies.progress() };
+    const fetchedAt = await repos.settings.getRaw(CURATED_FETCHED_KEY);
+    return { authors, counts, progress: await repos.studies.progress(), fetchedAt: typeof fetchedAt === 'number' ? fetchedAt : undefined };
   }, [version]);
+
+  /** Fetch the newest author list, only because the user asked for it. Nothing is changed unless the list is valid. */
+  async function checkAuthorList() {
+    setChecking(true);
+    setCheckMessage('');
+    const current = await storedCuratedList(repos.settings, bundledCurated);
+    const result = await checkCuratedAuthors(http, CURATED_AUTHORS_URL, current);
+    const now = Date.now();
+    if (result.kind === 'failed') {
+      setCheckMessage(t('authorsCheckFailed'));
+    } else {
+      await repos.settings.setRaw(CURATED_FETCHED_KEY, now);
+      if (result.kind === 'updated') {
+        await repos.settings.setRaw(CURATED_RAW_KEY, result.raw);
+        await repos.authors.syncCurated(result.list.authors, now);
+        reindex(); // the authors that are new in the list are indexed
+        setCheckMessage(t('authorsUpdated', { n: result.list.authors.length }));
+      } else {
+        setCheckMessage(t('authorsSame'));
+      }
+    }
+    setChecking(false);
+    bump();
+  }
 
   const curated = data?.authors.filter((a) => a.origin === 'curated') ?? [];
   const mine = data?.authors.filter((a) => a.origin === 'user') ?? [];
@@ -141,7 +172,8 @@ export function SettingsPage() {
               {t('roundsSetting')}
               <small className="muted block">{t('roundsHint')}</small>
             </span>
-            <select value={settings.learnPasses} onChange={(e) => void setSetting('learnPasses', Number(e.target.value) === 1 ? 1 : 2)} data-testid="learn-passes">
+            <select value={settings.learnPasses} onChange={(e) => void setSetting('learnPasses', normalisePasses(Number(e.target.value)))} data-testid="learn-passes">
+              <option value={3}>{t('roundsOption3')}</option>
               <option value={2}>{t('roundsOption2')}</option>
               <option value={1}>{t('roundsOption1')}</option>
             </select>
@@ -195,6 +227,21 @@ export function SettingsPage() {
           {data && data.progress.total > 0 && (
             <p className="muted small">{t('indexedStatus', { a: data.progress.ready, b: data.progress.total })}</p>
           )}
+          <div className="curated-update">
+            <p className="muted small" data-testid="authors-fetched">
+              {data?.fetchedAt === undefined
+                ? t('authorsNeverFetched')
+                : t('authorsFetchedAt', { date: new Date(data.fetchedAt).toLocaleDateString(settings.language === 'da' ? 'da-DK' : 'en-GB') })}
+            </p>
+            <button className="btn" onClick={() => void checkAuthorList()} disabled={checking} data-testid="check-authors">
+              {checking ? t('checkingAuthors') : t('checkAuthors')}
+            </button>
+            {checkMessage && (
+              <p className="muted small" role="status" data-testid="check-authors-result">
+                {checkMessage}
+              </p>
+            )}
+          </div>
 
           <h3>{t('followedByYou')}</h3>
           {mine.length === 0 && <p className="muted">{t('noFollowed')}</p>}

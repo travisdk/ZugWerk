@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCuratedAuthors, loadCuratedAuthors } from '../src/core/authors';
+import { parseCuratedAuthors } from '../src/core/authors';
 import { LichessApi, LichessError, barScale, outcomeShares, parseExplorer, parseStudyList, parseStudyUrl, studySearchUrl } from '../src/core/lichess';
 import { MockHttp, res } from './mocks';
 
@@ -77,21 +77,6 @@ describe('curated authors', () => {
     expect(l.authors[1]!.reason).toBe('');
     expect(parseCuratedAuthors('nope')).toBeUndefined();
     expect(parseCuratedAuthors('{"authors":"x"}')).toBeUndefined();
-  });
-
-  it('uses the remote list when reachable and the bundled copy otherwise', async () => {
-    const bundled = { version: 0, authors: [{ username: 'Bundled', reason: '' }] };
-    const http = new MockHttp();
-    http.routes.push(() => res(200, valid));
-    expect((await loadCuratedAuthors(http, 'https://x/y.json', bundled)).authors).toHaveLength(2);
-    const down = new MockHttp();
-    down.routes.push(() => res(404));
-    expect(await loadCuratedAuthors(down, 'https://x/y.json', bundled)).toBe(bundled);
-    const broken = { request: async () => Promise.reject(new Error('offline')) };
-    expect(await loadCuratedAuthors(broken, 'https://x/y.json', bundled)).toBe(bundled);
-    const empty = new MockHttp();
-    empty.routes.push(() => res(200, '{"authors":[]}'));
-    expect(await loadCuratedAuthors(empty, 'https://x/y.json', bundled)).toBe(bundled);
   });
 });
 

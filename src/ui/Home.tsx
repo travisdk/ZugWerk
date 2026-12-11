@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { resolveFeatured } from '../core/featured';
 import { pathKey, suggestColor } from '../core/catalog';
 import { tacticsQuota } from '../core/puzzle';
+import { todayPlan } from '../core/dailyPlan';
 import { searchCatalog } from '../core/search';
 import { featuredEntries } from '../core/featured';
 import type { Color } from '../core/types';
@@ -55,7 +56,6 @@ export function Home() {
     }
   }
 
-  const newAllowance = Math.max(0, settings.newPerDay - (data?.newToday ?? 0));
   let due = 0;
   let fresh = 0;
   for (const s of data?.stats.values() ?? []) {
@@ -63,7 +63,8 @@ export function Home() {
     fresh += s.newCards;
   }
   const tactics = tacticsQuota(data?.dueTactics ?? 0, data?.tacticsDone ?? 0, settings.tacticsPerDay);
-  const todays = due + Math.min(fresh, newAllowance) + tactics;
+  const plan = todayPlan({ dueToday: due, newCards: fresh, newPerDay: settings.newPerDay, newDoneToday: data?.newToday ?? 0, tactics });
+  const todays = plan.total;
   const hasOpenings = (data?.rows.length ?? 0) > 0;
   const showTrain = hasOpenings || tactics > 0;
   const white = data?.rows.filter((r) => r.color === 'white').length ?? 0;
@@ -134,14 +135,40 @@ export function Home() {
       {showTrain ? (
         <section className="train-hero" aria-label={t('repertoireBoxTitle')} data-testid="repertoire-box">
           <div>
+            <h2 className="plan-title">{t('todayTitle')}</h2>
             <div className="big-number" data-testid="today-count">
               {todays}
             </div>
             <div className="muted">{todays === 1 ? t('moveToday') : t('movesToday')}</div>
+            <ul className="plan-list" data-testid="today-plan">
+              <li data-testid="plan-reviews">
+                <strong>{plan.reviews}</strong> {t('planReviews')}
+              </li>
+              <li data-testid="plan-new">
+                <strong>{plan.newMoves}</strong> {t('planNew')}
+              </li>
+              {plan.tactics > 0 && (
+                <li data-testid="plan-tactics">
+                  <strong>{plan.tactics}</strong> {t('planTactics')}
+                </li>
+              )}
+            </ul>
           </div>
-          <button className="btn primary huge" disabled={todays === 0} onClick={() => go({ name: 'drill' })} data-testid="train-now">
-            {t('trainNow')}
-          </button>
+          {plan.done && (
+            <p className="lead" data-testid="plan-done">
+              {t('planDone')}
+            </p>
+          )}
+          <div className="plan-actions">
+            <button className="btn primary huge" disabled={plan.done} onClick={() => go({ name: 'drill' })} data-testid="train-now">
+              {t('trainNow')}
+            </button>
+            {plan.done && plan.extraNew > 0 && (
+              <button className="btn" onClick={() => go({ name: 'drill', free: true })} data-testid="continue-anyway">
+                {t('planContinue', { n: plan.extraNew })}
+              </button>
+            )}
+          </div>
           <div className="rep-overview">
             <div data-testid="rep-overview">
               <strong>{t('repertoireBoxTitle')}</strong>: {t('repertoireCounts', { w: white, b: black })} · {t('reviewToday', { n: todays })}
@@ -155,7 +182,6 @@ export function Home() {
               </button>
             )}
           </div>
-          {todays === 0 && <div className="muted hint">{t('nothingDue')}</div>}
           {data.problems > 0 && (
             <button className="btn ghost" onClick={() => go({ name: 'problems' })}>
               {t('problemsLink', { n: data.problems })}

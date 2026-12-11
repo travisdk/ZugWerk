@@ -8,6 +8,15 @@ import { useApp } from './app';
 import { Board } from './Board';
 import { ExternalLink, Page, ProgressBar, YouAreIn } from './components';
 import { useAsync } from './hooks';
+import { lineStatuses } from '../core/dailyPlan';
+import type { LineStatus } from '../core/dailyPlan';
+
+const LINE_STATUS_KEY: Record<LineStatus, 'lineNew' | 'lineLearning' | 'lineStuck' | 'lineKnown'> = {
+  new: 'lineNew',
+  learning: 'lineLearning',
+  stuck: 'lineStuck',
+  known: 'lineKnown',
+};
 import { authorUrl } from '../core/lichess';
 import { GapsSection } from './Gaps';
 import { BoardBar, useFlip } from './color';
@@ -27,7 +36,8 @@ export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boo
     const tree = await repos.openings.getTree(id, row.color);
     const stats = (await repos.openings.stats(Date.now())).get(id);
     const newToday = await repos.cards.newStartedToday(Date.now());
-    return { row, tree, stats, newToday };
+    const [drillOpening] = tree ? await repos.cards.loadAll([row], new Map([[id, tree]])) : [];
+    return { row, tree, stats, newToday, lines: drillOpening ? lineStatuses(drillOpening) : [] };
   }, [id, version]);
 
   const flip = useFlip(data?.row.color ?? 'white');
@@ -101,6 +111,19 @@ export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boo
             <p className="muted">
               {t('movesLearned', { a: stats?.learned ?? 0, b: stats?.totalMoves ?? 0 })} · {t('memorised', { n: stats?.memorised ?? 0 })}
             </p>
+          </section>
+          <section data-testid="line-statuses">
+            <h3>{t('linesHeading')}</h3>
+            <ul className="line-status-list">
+              {data.lines.map((l, i) => (
+                <li key={i}>
+                  <span>{t('lineOf', { a: i + 1, b: data.lines.length })}</span>
+                  <span className={`pill line-${l.status}`} data-status={l.status}>
+                    {t(LINE_STATUS_KEY[l.status])}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </section>
           <CoverageSection row={row} tree={tree} />
           <OpeningConflicts id={row.id} tree={tree} />

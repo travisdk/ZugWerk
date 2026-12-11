@@ -12,6 +12,8 @@ import type { Color, MoveNodeData, MoveSource, OpeningTree, Shape } from '../cor
 import { normalizeChoices, positionKey } from '../core/repertoireChoice';
 import { parseUcis } from '../core/gameRecord';
 import type { GameStatus, GameType, SavedResult } from '../core/gameRecord';
+import { LEARN_PASSES_DEFAULT } from '../core/learnFlow';
+import type { Passes } from '../core/learnFlow';
 
 // ---------------------------------------------------------------- settings
 
@@ -37,8 +39,8 @@ export interface Settings {
   buildCoverage: 'light' | 'normal' | 'thorough';
   /** The user has chosen a level and thoroughness once (asked the first time a repertoire is extended). */
   levelChosen: boolean;
-  /** Rounds per line in Learn: 1 (with the arrow) or 2 (the second from memory). */
-  learnPasses: 1 | 2;
+  /** Rounds per line in Learn: 1 (with the arrow), 2 (the second from memory) or 3 (the third from the start). */
+  learnPasses: Passes;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -56,7 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   playerLevel: 'club',
   buildCoverage: 'normal',
   levelChosen: false,
-  learnPasses: 2,
+  learnPasses: LEARN_PASSES_DEFAULT,
 };
 
 export class SettingsRepo {

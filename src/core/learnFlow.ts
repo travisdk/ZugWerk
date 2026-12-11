@@ -1,15 +1,19 @@
 /**
  * Learn mode as a small state machine: the opponent's moves are played by the app, the user plays their own.
- * A line is gone through in rounds: the first with an arrow showing the move, the last from memory. A move is
- * only "learned" once a round without the arrow has been played right through by the user. Nothing here touches
- * the repetition schedule: Learn is a walk-through, not a test.
+ * A line is gone through in rounds: the first with an arrow showing the move, the last from memory. With three
+ * rounds, the second has no arrow and the third goes through the whole line from its first move, still without help.
+ * A move is only "learned" once a round without the arrow has been played right through by the user. Nothing here
+ * touches the repetition schedule: Learn is a walk-through, not a test.
  */
 
 /** Pause before the app plays the opponent's move, so the user can follow along (milliseconds). */
 export const LEARN_AUTO_MS = 700;
 /** Pause at the end of a round before the next one starts. */
 export const LEARN_ROUND_PAUSE_MS = 1300;
-export const LEARN_PASSES_DEFAULT = 2;
+export const LEARN_PASSES_DEFAULT = 3;
+
+/** How many rounds a line takes: 1 (with the arrow), 2 (the second from memory) or 3 (the third from the start). */
+export type Passes = 1 | 2 | 3;
 
 export interface FlowMove {
   san: string;
@@ -25,8 +29,8 @@ export interface FlowState {
   from: number;
   /** Which round, from 1. */
   pass: number;
-  /** How many rounds a line takes (1 or 2). */
-  passes: number;
+  /** How many rounds a line takes. */
+  passes: Passes;
   status: 'playing' | 'roundEnd' | 'done';
   /** How a finished round ended: on to the next, the same again (it needed help), or the line is learned. */
   outcome?: 'next' | 'repeat' | 'learned';
@@ -36,7 +40,7 @@ export interface FlowState {
   clean: boolean;
 }
 
-export const normalisePasses = (n: unknown): 1 | 2 => (n === 1 ? 1 : 2);
+export const normalisePasses = (n: unknown): Passes => (n === 1 ? 1 : n === 2 ? 2 : 3);
 
 export function startLine(moves: readonly FlowMove[], opts: { from?: number; passes?: number } = {}): FlowState {
   const from = Math.max(0, Math.min(opts.from ?? 0, moves.length));
@@ -51,10 +55,14 @@ export function pending(moves: readonly FlowMove[], s: FlowState): Pending {
 /** Is the arrow showing the move the user has to play? Always in the first round, later only after a miss. */
 export const arrowVisible = (s: FlowState): boolean => s.pass === 1 || s.hinted;
 
-/** A round that reaches the end of the line is over: say how it went. */
+/**
+ * A round that reaches the end of the line is over: say how it went. The first round always goes on (it has the arrow).
+ * From the second round on, a round that needed help is played again before the next one starts.
+ */
 function settle(moves: readonly FlowMove[], s: FlowState): FlowState {
   if (s.status !== 'playing' || s.step < moves.length) return s;
-  if (s.pass < s.passes) return { ...s, status: 'roundEnd', outcome: 'next' };
+  const needsAgain = s.pass > 1 && !s.clean;
+  if (s.pass < s.passes && !needsAgain) return { ...s, status: 'roundEnd', outcome: 'next' };
   if (s.clean) return { ...s, status: 'done', outcome: 'learned' };
   return { ...s, status: 'roundEnd', outcome: 'repeat' };
 }
@@ -67,11 +75,16 @@ export function autoStep(moves: readonly FlowMove[], s: FlowState): FlowState {
 
 export type Attempt = { state: FlowState; result: 'correct' | 'wrong' | 'ignored' };
 
-/** The user played a move (as SAN). A wrong move changes nothing, except that after the first round it brings the arrow up. */
+/**
+ * The user played a move (as SAN). A wrong move changes nothing in the first round. In the second it brings the arrow
+ * up, and the round is played again. The third round gives no help: a wrong move only means that round is played again.
+ */
 export function attempt(moves: readonly FlowMove[], s: FlowState, san: string): Attempt {
   if (s.status !== 'playing' || pending(moves, s) !== 'user') return { state: s, result: 'ignored' };
   if (moves[s.step]!.san === san) return { state: settle(moves, { ...s, step: s.step + 1, hinted: false }), result: 'correct' };
-  return { state: s.pass === 1 ? s : { ...s, hinted: true, clean: false }, result: 'wrong' };
+  if (s.pass === 1) return { state: s, result: 'wrong' };
+  if (s.pass === 3) return { state: { ...s, clean: false }, result: 'wrong' };
+  return { state: { ...s, hinted: true, clean: false }, result: 'wrong' };
 }
 
 /** "Show move": the app plays the user's move. The round then no longer counts as played from memory. */
@@ -90,10 +103,15 @@ export function back(moves: readonly FlowMove[], s: FlowState): FlowState {
   return { ...s, status: 'playing', outcome: undefined, step, hinted: false };
 }
 
-/** After a pause at the end of a round: start the next round (or the same one again). */
+/**
+ * After a pause at the end of a round: start the next round (or the same one again). The third round goes through the
+ * whole line, from its first move, not only from where the shared beginning ends.
+ */
 export function nextRound(moves: readonly FlowMove[], s: FlowState): FlowState {
   if (s.status !== 'roundEnd') return s;
-  return settle(moves, { ...s, status: 'playing', outcome: undefined, step: s.from, pass: s.outcome === 'next' ? s.pass + 1 : s.pass, hinted: false, clean: true });
+  const pass = s.outcome === 'next' ? s.pass + 1 : s.pass;
+  const from = pass === 3 ? 0 : s.from;
+  return settle(moves, { ...s, status: 'playing', outcome: undefined, step: from, from, pass, hinted: false, clean: true });
 }
 
 /** Moves that are marked as learned when the line is done: the user's own. */

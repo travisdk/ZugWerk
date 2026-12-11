@@ -156,21 +156,40 @@ test('add a pasted PGN, learn it, then drill it with a right and a wrong answer'
   // Drill: first question is 1.e4 – answer wrong, get the arrow, play it for me, then answer the rest correctly.
   const board = 'drill-board';
   await expect(page.getByTestId('drill-prompt')).toHaveAttribute('data-phase', 'ask');
+  await expect(page.getByTestId('drill-prompt')).toHaveAttribute('data-expected', /.+/);
+  const first = (await page.getByTestId('drill-prompt').getAttribute('data-expected')) ?? ''; // the lines are mixed: not always 1.e4
   await expect(page.getByTestId('analyse-position')).toHaveCount(0); // not while the question is open
   await playMove(page, board, 'a2', 'a3');
-  await expect(page.getByTestId('feedback')).toContainText('e4');
+  await expect(page.getByTestId('feedback')).toContainText(first);
   await expect(page.getByTestId('drill-prompt')).toHaveAttribute('data-phase', 'revealed');
   await expect(page.getByTestId('analyse-position')).toBeVisible(); // after an answer
   await expect(page.getByTestId('play-from-here')).toBeVisible();
   await page.keyboard.press('Enter'); // "play it for me"
 
-  const sequence = ['Nf3', 'Bc4', 'c3', 'd4', 'Ng5', 'exd5'];
-  for (const [i, san] of sequence.entries()) {
-    await expect(page.getByTestId('drill-progress')).toHaveText(`${i + 1} of 7`, { timeout: 15_000 });
-    await expect(page.getByTestId('drill-prompt')).toHaveAttribute('data-phase', 'ask', { timeout: 15_000 });
-    const [from, to] = SAN_SQUARES[san]!;
-    await playMove(page, board, from, to);
+  // the missed 1.e4 comes back later in this session: play whatever is asked, until the summary
+  const drillPrompt = page.getByTestId('drill-prompt');
+  const drillSummary = page.getByTestId('summary');
+  const asked: string[] = [];
+  for (let g = 0; g < 12; g++) {
+    await expect(drillPrompt.or(drillSummary)).toBeVisible({ timeout: 15_000 });
+    if (await drillSummary.isVisible()) break;
+    await expect(drillPrompt).toHaveAttribute('data-phase', 'ask', { timeout: 15_000 });
+    await expect(drillPrompt).toHaveAttribute('data-expected', /.+/, { timeout: 15_000 });
+    const san = (await drillPrompt.getAttribute('data-expected')) ?? '';
+    asked.push(san);
+    await playMove(page, board, ...SAN_SQUARES[san]!);
+    // wait until the board has moved on to the next question (or the session has ended)
+    await page.waitForFunction(
+      (prev) => {
+        const el = document.querySelector('[data-testid="drill-prompt"]');
+        return !el || el.getAttribute('data-phase') !== 'ask' || el.getAttribute('data-expected') !== prev;
+      },
+      san,
+    );
   }
+  // the 7 questions: the 6 others, and the one missed first, which came back once
+  expect(asked).toHaveLength(7);
+  expect(asked.filter((san) => san === first)).toEqual([first]);
   await expect(page.getByTestId('summary')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('summary')).toContainText('6 of 7');
   await page.getByTestId('summary-done').click();
