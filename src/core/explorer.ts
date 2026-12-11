@@ -24,7 +24,7 @@ export interface ExplorerStore {
 export const positionKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 
 export function cacheKey(q: ExplorerQuery): string {
-  return [q.source, positionKey(q.fen), q.source === 'lichess' ? (q.ratings ?? []).join(',') : '', q.source === 'lichess' ? (q.speeds ?? []).join(',') : '', q.moves ?? 12].join('|');
+  return [q.source, positionKey(q.fen), q.source === 'lichess' ? (q.ratings ?? []).join(',') : '', q.source === 'lichess' ? (q.speeds ?? []).join(',') : '', q.moves ?? 12, q.topGames ?? 0].join('|');
 }
 
 export class Cancelled extends Error {

@@ -1,3 +1,4 @@
+import { MASTERS_E4_JSON, MASTER_GAME_PGN } from '../tests/fixtures/masters';
 import { expect } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { CARO_STUDY_PGN } from '../tests/fixtures/pgn';
@@ -46,6 +47,8 @@ export async function mockNetwork(page: Page, mocks: Mocks = { explorer: 'auth',
         ? fulfill(r, 200, EXPLORER_JSON, { 'content-type': 'application/json' })
         : fulfill(r, 401);
     }
+    // the master games list for a position (fifteen games asked for); other masters answers stay as before
+    if (r.request().url().includes('topGames=15')) return fulfill(r, 200, MASTERS_E4_JSON, { 'content-type': 'application/json' });
     if (mocks.explorer === 'ok') return fulfill(r, 200, EXPLORER_JSON, { 'content-type': 'application/json' });
     return fulfill(r, mocks.explorer === 'auth' ? 401 : 500);
   });
@@ -63,6 +66,9 @@ export async function mockNetwork(page: Page, mocks: Mocks = { explorer: 'auth',
       return req.headers().authorization === 'Bearer lio_TEST'
         ? fulfill(r, 200, '{"id":"testuser","username":"TestUser"}', { 'content-type': 'application/json' })
         : fulfill(r, 401);
+    }
+    if (url.includes('/game/export/')) {
+      return url.includes('/game/export/zEaZZlau.pgn') ? fulfill(r, 200, MASTER_GAME_PGN, { 'content-type': 'application/x-chess-pgn' }) : fulfill(r, 404);
     }
     if (url.includes('/api/study/by/')) {
       return fulfill(r, 200, mocks.studies === 'two-slow' ? STUDY_LIST_TWO : STUDY_LIST, { 'content-type': 'application/x-ndjson' });

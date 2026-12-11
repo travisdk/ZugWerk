@@ -374,6 +374,11 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
               <strong>{t('lineDone')}</strong>
               {addedNow !== null && addedNow > 0 && <span> {t('cardsAdded', { n: addedNow })}</span>}
               {learnedLines.size >= lines.length && ext.state.kind === 'idle' && !ext.loading && <div>{t('allLinesDone')}</div>}
+              <div className="row-actions">
+                <button className="btn ghost small" onClick={() => go({ name: 'masters', fen: tree.nodes[nodes.at(-1)!]!.fen })} data-testid="learn-masters">
+                  {t('learnMasters')}
+                </button>
+              </div>
             </div>
           )}
           {done && <ExtensionBox state={ext.state} row={row} tree={tree} onBuild={(n) => go({ name: 'extend', id, node: n })} onDismiss={ext.dismiss} onStop={() => void ext.stop()} />}

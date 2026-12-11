@@ -444,3 +444,13 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .explain-box p { margin: 0.25rem 0 0; }
 .explain-head { font-weight: 700; }
 .curated-update { display: grid; gap: 0.4rem; justify-items: start; margin: 0.6rem 0; }
+
+/* master games and the own collection */
+.masters-list, .library-results, .library-imports, .starred-masters ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.4rem; }
+.masters-row { display: flex; align-items: center; gap: 0.6rem; justify-content: space-between; border-bottom: 1px solid var(--line, #e3e1dc); padding-bottom: 0.4rem; }
+.masters-open { display: grid; gap: 0.15rem; text-align: left; background: none; border: 0; padding: 0.3rem 0; cursor: pointer; font: inherit; color: inherit; }
+.btn.star.on { font-weight: 600; }
+.library-search { display: grid; gap: 0.6rem; margin-top: 0.8rem; }
+.library-search input { min-width: 9rem; }
+.library { display: grid; gap: 0.6rem; margin-top: 1.4rem; }
+.library-imports li { justify-content: space-between; }

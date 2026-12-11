@@ -5,7 +5,7 @@ export const APP_NAME = 'Zugwerk';
  * Raw URL of curated-authors.json, fetched only when the user asks for an updated list (Settings). It points at a git
  * tag, not at main: the tag is moved when the list is updated (see README, "Curated authors").
  */
-export const CURATED_AUTHORS_URL = 'https://raw.githubusercontent.com/travisdk/zugwerk/authors-v3/src/data/curated-authors.json';
+export const CURATED_AUTHORS_URL = 'https://raw.githubusercontent.com/travisdk/ZugWerk/authors-v3/src/data/curated-authors.json';
 
 export const LICHESS_BASE = 'https://lichess.org';
 export const LICHESS_EXPLORER = 'https://explorer.lichess.ovh';

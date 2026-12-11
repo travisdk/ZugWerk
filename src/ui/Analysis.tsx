@@ -409,6 +409,9 @@ export function AnalysisPage({ route }: { route: AnalysisRoute }) {
             <h2 id="mv-h">{t('moves')}</h2>
             <MoveList testId="move-list" label={t('moves')} height={boardH} rows={moveRows} empty={<span className="muted">{t('noMovesYet')}</span>} />
             <div className="row-actions">
+              <button className="btn ghost small" onClick={() => go({ name: 'masters', fen: node.fen })} data-testid="an-masters">
+                {t('mastersHere')}
+              </button>
               <button className="btn ghost small" onClick={() => goTo(parentId)} disabled={cur === 0} data-testid="an-back" aria-label={t('back')}>
                 ← <kbd>←</kbd>
               </button>

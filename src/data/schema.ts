@@ -227,6 +227,20 @@ export const MIGRATIONS: string[][] = [
      UPDATE move_node SET trained = 0 WHERE EXISTS (SELECT 1 FROM below b WHERE b.oid = move_node.user_opening_id AND b.idx = move_node.idx)`,
     `UPDATE move_node SET decided = 1 WHERE is_user_move = 1`,
   ],
+  // master games the user starred (kept for offline viewing) and the user's own PGN collections
+  [
+    `CREATE TABLE IF NOT EXISTS starred_master_game (
+      id TEXT PRIMARY KEY, pgn TEXT NOT NULL, white TEXT NOT NULL, black TEXT NOT NULL,
+      white_rating INTEGER, black_rating INTEGER, year INTEGER, result TEXT NOT NULL, saved_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS pgn_import (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, status TEXT NOT NULL, games INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS pgn_game (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, import_id INTEGER NOT NULL, white TEXT NOT NULL, black TEXT NOT NULL,
+      year INTEGER, result TEXT NOT NULL, opening TEXT NOT NULL, pgn TEXT NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS pgn_game_import ON pgn_game (import_id)`,
+    `CREATE TABLE IF NOT EXISTS pgn_position (fen TEXT NOT NULL, game_id INTEGER NOT NULL, PRIMARY KEY (fen, game_id))`,
+    `CREATE INDEX IF NOT EXISTS pgn_position_game ON pgn_position (game_id)`,
+  ],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {

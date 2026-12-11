@@ -8,6 +8,7 @@ import { useApp } from './app';
 import { copyText } from './clipboard';
 import { Empty, Page } from './components';
 import { useAsync } from './hooks';
+import { LibrarySection, StarredMastersSection } from './Library';
 
 const OUTCOME_KEY: Record<UserOutcome, Key> = { win: 'resultWin', loss: 'resultLoss', draw: 'resultDraw' };
 
@@ -170,6 +171,8 @@ export function GamesPage() {
           })}
         </ul>
       )}
+      <StarredMastersSection />
+      <LibrarySection />
     </Page>
   );
 }

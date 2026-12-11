@@ -50,6 +50,8 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
   const auth = useMemo(() => createAuth(repos, http, () => settingsRef.current.language, !!testConfig()?.fakeLogin), [repos, http]);
   const authState = useSyncExternalStore(auth.subscribe, () => auth.state);
   useEffect(() => void auth.init(), [auth]);
+  // an import the app was closed in is removed completely, so no half collection is ever searched
+  useEffect(() => void repos.library.dropUnfinished().catch(() => undefined), [repos]);
   const api = useMemo(() => new LichessApi(http, { token: () => auth.token, onUnauthorized: () => void auth.handleUnauthorized() }), [http, auth]);
 
   const engine = useMemo<Engine>(() => {

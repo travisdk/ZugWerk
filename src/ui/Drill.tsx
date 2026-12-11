@@ -291,6 +291,13 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
               </div>
             )}
             {comment && phase !== 'ask' && <div className="comment-card compact" data-testid="drill-comment">{comment}</div>}
+            {phase !== 'ask' && (
+              <div className="row-actions">
+                <button className="btn ghost small" onClick={() => go({ name: 'masters', fen })} data-testid="drill-masters">
+                  {t('mastersHere')}
+                </button>
+              </div>
+            )}
           </div>
           <div className="shortcuts">
             <button className="btn" onClick={hint} disabled={phase !== 'ask'} data-testid="hint">

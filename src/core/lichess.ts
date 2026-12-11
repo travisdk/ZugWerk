@@ -74,9 +74,22 @@ export interface ExplorerMove {
   total: number;
 }
 
+/** A master game that reached a position (the masters explorer's `topGames`). */
+export interface MasterGameRef {
+  id: string;
+  white: string;
+  whiteRating?: number;
+  black: string;
+  blackRating?: number;
+  winner: 'white' | 'black' | null;
+  year?: number;
+  month?: string;
+}
+
 export interface ExplorerResult {
   total: number;
   moves: ExplorerMove[];
+  topGames: MasterGameRef[];
 }
 
 export class LichessApi {
@@ -136,13 +149,21 @@ export class LichessApi {
 
   /** Raw explorer answer (JSON text) for the masters database or Lichess players with a rating and speed filter. */
   async explorerRaw(q: ExplorerQuery): Promise<string> {
-    const params = new URLSearchParams({ fen: q.fen, moves: String(q.moves ?? 12), topGames: '0', recentGames: '0' });
+    const params = new URLSearchParams({ fen: q.fen, moves: String(q.moves ?? 12), topGames: String(q.topGames ?? 0), recentGames: '0' });
     if (q.source === 'lichess') {
       params.set('variant', 'standard');
       if (q.ratings?.length) params.set('ratings', q.ratings.join(','));
       if (q.speeds?.length) params.set('speeds', q.speeds.join(','));
     }
     const res = await this.fetchOk('GET', `${LICHESS_EXPLORER}/${q.source}?${params}`, { Accept: 'application/json' });
+    return res.text();
+  }
+
+  /** The PGN of one public game (a master game from the masters explorer). */
+  async gamePgn(id: string): Promise<string> {
+    const res = await this.fetchOk('GET', `${LICHESS_BASE}/game/export/${encodeURIComponent(id)}.pgn?clocks=false&evals=false`, {
+      Accept: 'application/x-chess-pgn',
+    });
     return res.text();
   }
 
@@ -165,6 +186,8 @@ export interface ExplorerQuery {
   speeds?: string[];
   /** Number of moves to list (default 12). */
   moves?: number;
+  /** Masters only: how many master games to list (the explorer allows at most 15). */
+  topGames?: number;
 }
 
 /**
@@ -199,7 +222,26 @@ export function parseExplorer(json: string): ExplorerResult {
     draws?: number;
     black?: number;
     moves?: { san: string; uci: string; white: number; draws: number; black: number }[];
+    topGames?: {
+      id: string;
+      uci: string;
+      winner?: 'white' | 'black' | null;
+      white: { name: string; rating?: number };
+      black: { name: string; rating?: number };
+      year?: number;
+      month?: string;
+    }[];
   };
+  const topGames: MasterGameRef[] = (j.topGames ?? []).map((g) => ({
+    id: g.id,
+    white: g.white.name,
+    whiteRating: g.white.rating,
+    black: g.black.name,
+    blackRating: g.black.rating,
+    winner: g.winner ?? null,
+    year: g.year,
+    month: g.month,
+  }));
   const moves = (j.moves ?? []).map((m) => ({
     san: m.san,
     uci: m.uci,
@@ -208,5 +250,5 @@ export function parseExplorer(json: string): ExplorerResult {
     black: m.black,
     total: m.white + m.draws + m.black,
   }));
-  return { total: (j.white ?? 0) + (j.draws ?? 0) + (j.black ?? 0), moves };
+  return { total: (j.white ?? 0) + (j.draws ?? 0) + (j.black ?? 0), moves, topGames };
 }

@@ -1,6 +1,7 @@
 import { AddPage } from './Add';
 import { AnalysisPage } from './Analysis';
 import { GameViewPage } from './GameView';
+import { LibraryGamePage, MasterGamePage, MastersPage } from './Masters';
 import { GamesPage } from './Games';
 import { PlayPage } from './Play';
 import { ExtendPage } from './Extend';
@@ -50,6 +51,12 @@ export function Screen({ route }: { route: Route }) {
       return <GamesPage />;
     case 'game':
       return <GameViewPage key={route.id} id={route.id} />;
+    case 'masters':
+      return <MastersPage key={route.fen} fen={route.fen} />;
+    case 'masterGame':
+      return <MasterGamePage key={`${route.id}|${route.fen ?? ''}`} id={route.id} fen={route.fen} />;
+    case 'libraryGame':
+      return <LibraryGamePage key={`${route.id}|${route.fen ?? ''}`} id={route.id} fen={route.fen} />;
     case 'problems':
       return <ProblemsPage />;
     case 'settings':

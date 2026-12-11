@@ -30,5 +30,11 @@ export type Route =
   | { name: 'games' }
   /** One saved game, replayed (the position is shown from the start). */
   | { name: 'game'; id: number }
+  /** Master games that reached a position (`fen`), from the masters explorer. */
+  | { name: 'masters'; fen: string }
+  /** One master game, replayed; the replay starts at `fen` when the game reached it. */
+  | { name: 'masterGame'; id: string; fen?: string }
+  /** One game from the user's own PGN collection, replayed; starts at `fen` when given. */
+  | { name: 'libraryGame'; id: number; fen?: string }
   | { name: 'problems' }
   | { name: 'settings' };

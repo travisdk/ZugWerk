@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { pairMoves } from '../core/moveRows';
 import type { PlayedGameRow } from '../data/repositories';
 import { whiteScore, whiteShare } from '../core/engine';
@@ -33,7 +34,11 @@ export function GameViewPage({ id }: { id: number }) {
   return <GameReplay row={row.data} />;
 }
 
-function GameReplay({ row }: { row: PlayedGameRow }) {
+/** What the replay needs from a game: its PGN and the facts that go with it. */
+export type ReplayRow = Pick<PlayedGameRow, 'pgn' | 'color' | 'result' | 'opening' | 'deviationPly'>;
+
+/** A game replayed from its PGN. `startNode` is where the replay starts (a node of the game); `extra` adds buttons. */
+export function GameReplay({ row, startNode = 0, extra }: { row: ReplayRow; startNode?: number; extra?: ReactNode }) {
   const { t } = useApp();
   const game = useMemo(() => parseViewGame(row.pgn), [row.pgn]);
   if (!game) {
@@ -45,12 +50,12 @@ function GameReplay({ row }: { row: PlayedGameRow }) {
       </Page>
     );
   }
-  return <Replay game={game} row={row} />;
+  return <Replay game={game} row={row} startNode={startNode} extra={extra} />;
 }
 
-function Replay({ game, row }: { game: ViewGame; row: PlayedGameRow }) {
+function Replay({ game, row, startNode, extra }: { game: ViewGame; row: ReplayRow; startNode: number; extra?: ReactNode }) {
   const { t, go, settings } = useApp();
-  const [cursor, setCursor] = useState(0);
+  const [cursor, setCursor] = useState(startNode);
   const colRef = useRef<HTMLDivElement>(null);
   const boardH = useBoardHeight(colRef);
   const flip = useFlip(row.color);
@@ -113,6 +118,10 @@ function Replay({ game, row }: { game: ViewGame; row: PlayedGameRow }) {
           <button className="btn ghost small" onClick={() => go({ name: 'analysis', fen: node.fen })} data-testid="view-analyse">
             {t('gameAnalyseHere')}
           </button>
+          <button className="btn ghost small" onClick={() => go({ name: 'masters', fen: node.fen })} data-testid="view-masters">
+            {t('mastersHere')}
+          </button>
+          {extra}
           <button className="btn ghost small" onClick={() => void copyText(row.pgn)} data-testid="view-copy">
             {t('copyPgn')}
           </button>

@@ -1086,6 +1086,183 @@ function toRow(r: Record<string, SqlValue>): PlayedGameRow {
   };
 }
 
+/** A master game the user starred: kept with its PGN, so it can be read offline. */
+export interface StarredMaster {
+  id: string;
+  pgn: string;
+  white: string;
+  black: string;
+  whiteRating?: number;
+  blackRating?: number;
+  year?: number;
+  result: string;
+  savedAt: number;
+}
+
+export class StarredMasterRepo {
+  constructor(private db: SqlDriver) {}
+  async list(): Promise<StarredMaster[]> {
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM starred_master_game ORDER BY saved_at DESC, id`);
+    return rows.map(toStarred);
+  }
+  async get(id: string): Promise<StarredMaster | undefined> {
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM starred_master_game WHERE id = ?`, [id]);
+    return rows[0] ? toStarred(rows[0]) : undefined;
+  }
+  async star(g: Omit<StarredMaster, 'savedAt'>, now: number): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO starred_master_game (id, pgn, white, black, white_rating, black_rating, year, result, saved_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET pgn = excluded.pgn`,
+      [g.id, g.pgn, g.white, g.black, g.whiteRating ?? null, g.blackRating ?? null, g.year ?? null, g.result, now],
+    );
+  }
+  async unstar(id: string): Promise<void> {
+    await this.db.execute(`DELETE FROM starred_master_game WHERE id = ?`, [id]);
+  }
+}
+
+function toStarred(r: Record<string, SqlValue>): StarredMaster {
+  return {
+    id: String(r.id),
+    pgn: String(r.pgn),
+    white: String(r.white),
+    black: String(r.black),
+    whiteRating: r.white_rating == null ? undefined : Number(r.white_rating),
+    blackRating: r.black_rating == null ? undefined : Number(r.black_rating),
+    year: r.year == null ? undefined : Number(r.year),
+    result: String(r.result),
+    savedAt: Number(r.saved_at),
+  };
+}
+
+export interface LibraryImport {
+  id: number;
+  name: string;
+  status: 'running' | 'done';
+  games: number;
+  startedAt: number;
+}
+export interface LibraryGame {
+  id: number;
+  importId: number;
+  white: string;
+  black: string;
+  year?: number;
+  result: string;
+  opening: string;
+}
+export interface LibrarySearch {
+  player?: string;
+  opening?: string;
+  year?: number;
+}
+
+/**
+ * The user's own PGN collections. An import is written in steps and marked "done" only at the end; a cancelled or
+ * interrupted import is removed completely, so no half collection is ever searched.
+ */
+export class LibraryRepo {
+  constructor(private db: SqlDriver) {}
+
+  async startImport(name: string, now: number): Promise<number> {
+    const r = await this.db.execute(`INSERT INTO pgn_import (name, status, games, started_at) VALUES (?, 'running', 0, ?)`, [name, now]);
+    return Number(r.lastInsertId);
+  }
+
+  /** Store games and their indexed positions for an import that is still running. */
+  async addGames(importId: number, games: { pgn: string; white: string; black: string; year?: number; result: string; opening: string; positions: string[] }[]): Promise<void> {
+    for (const g of games) {
+      const r = await this.db.execute(
+        `INSERT INTO pgn_game (import_id, white, black, year, result, opening, pgn) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [importId, g.white, g.black, g.year ?? null, g.result, g.opening, g.pgn],
+      );
+      const gameId = Number(r.lastInsertId);
+      for (let i = 0; i < g.positions.length; i += 100) {
+        const part = g.positions.slice(i, i + 100);
+        await this.db.execute(
+          `INSERT OR IGNORE INTO pgn_position (fen, game_id) VALUES ${part.map(() => '(?, ?)').join(', ')}`,
+          part.flatMap((fen) => [fen, gameId]),
+        );
+      }
+    }
+    await this.db.execute(`UPDATE pgn_import SET games = games + ? WHERE id = ?`, [games.length, importId]);
+  }
+
+  async finishImport(importId: number): Promise<void> {
+    await this.db.execute(`UPDATE pgn_import SET status = 'done' WHERE id = ?`, [importId]);
+  }
+
+  /** Remove everything an import wrote. Used when the user cancels, when it fails, and at start-up for leftovers. */
+  async removeImport(importId: number): Promise<void> {
+    await this.db.execute(`DELETE FROM pgn_position WHERE game_id IN (SELECT id FROM pgn_game WHERE import_id = ?)`, [importId]);
+    await this.db.execute(`DELETE FROM pgn_game WHERE import_id = ?`, [importId]);
+    await this.db.execute(`DELETE FROM pgn_import WHERE id = ?`, [importId]);
+  }
+
+  /** Imports that never finished (the app closed during one) are removed completely. */
+  async dropUnfinished(): Promise<void> {
+    const rows = await this.db.select<{ id: number }>(`SELECT id FROM pgn_import WHERE status = 'running'`);
+    for (const r of rows) await this.removeImport(Number(r.id));
+  }
+
+  async imports(): Promise<LibraryImport[]> {
+    const rows = await this.db.select<Record<string, SqlValue>>(`SELECT * FROM pgn_import WHERE status = 'done' ORDER BY started_at DESC, id DESC`);
+    return rows.map((r) => ({ id: Number(r.id), name: String(r.name), status: 'done', games: Number(r.games), startedAt: Number(r.started_at) }));
+  }
+
+  /** Games (of finished imports) whose name, opening or year match. Empty search gives the newest games. */
+  async search(q: LibrarySearch, limit = 200): Promise<LibraryGame[]> {
+    const where = [`g.import_id IN (SELECT id FROM pgn_import WHERE status = 'done')`];
+    const args: SqlValue[] = [];
+    if (q.player?.trim()) {
+      where.push(`(g.white LIKE ? OR g.black LIKE ?)`);
+      const like = `%${q.player.trim()}%`;
+      args.push(like, like);
+    }
+    if (q.opening?.trim()) {
+      where.push(`g.opening LIKE ?`);
+      args.push(`%${q.opening.trim()}%`);
+    }
+    if (q.year) {
+      where.push(`g.year = ?`);
+      args.push(q.year);
+    }
+    const rows = await this.db.select<Record<string, SqlValue>>(
+      `SELECT g.id, g.import_id, g.white, g.black, g.year, g.result, g.opening FROM pgn_game g WHERE ${where.join(' AND ')} ORDER BY g.id DESC LIMIT ?`,
+      [...args, limit],
+    );
+    return rows.map(toLibraryGame);
+  }
+
+  /** Games of finished imports that reached a position (placement, side, castling and en passant as in the FEN). */
+  async gamesAtPosition(key: string, limit = 50): Promise<LibraryGame[]> {
+    const rows = await this.db.select<Record<string, SqlValue>>(
+      `SELECT g.id, g.import_id, g.white, g.black, g.year, g.result, g.opening
+       FROM pgn_position p JOIN pgn_game g ON g.id = p.game_id
+       WHERE p.fen = ? AND g.import_id IN (SELECT id FROM pgn_import WHERE status = 'done') ORDER BY g.id DESC LIMIT ?`,
+      [key, limit],
+    );
+    return rows.map(toLibraryGame);
+  }
+
+  async gamePgn(id: number): Promise<string | undefined> {
+    const rows = await this.db.select<{ pgn: string }>(`SELECT pgn FROM pgn_game WHERE id = ?`, [id]);
+    return rows[0]?.pgn;
+  }
+}
+
+function toLibraryGame(r: Record<string, SqlValue>): LibraryGame {
+  return {
+    id: Number(r.id),
+    importId: Number(r.import_id),
+    white: String(r.white),
+    black: String(r.black),
+    year: r.year == null ? undefined : Number(r.year),
+    result: String(r.result),
+    opening: String(r.opening),
+  };
+}
+
 export class Repos {
   readonly settings: SettingsRepo;
   readonly studies: StudyRepo;
@@ -1097,6 +1274,8 @@ export class Repos {
   readonly extend: ExtendRepo;
   readonly analyses: AnalysisRepo;
   readonly games: GameRepo;
+  readonly starredMasters: StarredMasterRepo;
+  readonly library: LibraryRepo;
   constructor(readonly db: SqlDriver) {
     this.settings = new SettingsRepo(db);
     this.studies = new StudyRepo(db);
@@ -1108,5 +1287,7 @@ export class Repos {
     this.extend = new ExtendRepo(db);
     this.analyses = new AnalysisRepo(db);
     this.games = new GameRepo(db);
+    this.starredMasters = new StarredMasterRepo(db);
+    this.library = new LibraryRepo(db);
   }
 }

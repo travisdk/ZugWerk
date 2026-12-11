@@ -229,3 +229,20 @@ test('a study with several chapters asks for the side of every chapter', async (
   await expect(page.getByTestId('add-confirm')).toBeEnabled();
   await page.screenshot({ path: 'docs/screenshots/32-side-question-chapters.png', fullPage: true });
 });
+
+test('after a learned line: see how masters continued, save one game, and open it', async ({ page }) => {
+  await importEnglund(page, 'white');
+  await playLearnLine(page);
+  await expect(page.getByTestId('line-done')).toBeVisible();
+
+  await page.getByTestId('learn-masters').click();
+  // the list is for signed-in users: sign in once, as a user does
+  await page.getByTestId('masters-login-btn').click();
+  await expect(page.getByTestId('master-game')).toHaveCount(3);
+  await page.getByTestId('master-star').first().click();
+  await expect(page.getByTestId('master-star').first()).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByTestId('master-open').first().click();
+  await expect(page.getByTestId('game-view')).toBeVisible();
+  await expect(page.getByTestId('view-headers')).toContainText('Nakamura, Hi');
+});
