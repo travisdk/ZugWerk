@@ -20,6 +20,9 @@ import { TopNav } from './ui/TopNav';
 import { ECO_BACKFILL_KEY, backfillEco } from './core/libraryImport';
 import { FullscreenButton } from './ui/FullscreenButton';
 import { Screen } from './ui/pages';
+import { PageSlot } from './ui/keepAlive';
+import { pageKey, resumeRoute, showPage } from './core/pageHistory';
+import type { KeptPage } from './core/pageHistory';
 import { AppContext } from './ui/app';
 import type { AppCtx } from './ui/app';
 import type { Route } from './ui/routes';
@@ -92,11 +95,27 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
   );
 
   const route = stack.at(-1)!;
+  // every page visited stays as it was left, for as long as the app is open
+  const [pages, setPages] = useState<KeptPage<Route>[]>(() => showPage<Route>([], { name: 'home' }));
+  const currentKey = pageKey(route);
+  if (pages.reduce((a, b) => (b.seen > a.seen ? b : a)).key !== currentKey) setPages(showPage(pages, route));
+  const scrolls = useRef(new Map<string, number>());
+  const shownRef = useRef({ pages, key: currentKey });
+  shownRef.current = { pages, key: currentKey };
+  const leave = () => void scrolls.current.set(shownRef.current.key, window.scrollY);
   const go = useCallback((r: Route) => {
-    setStack((s) => (r.name === 'home' ? [r] : [...s, r]));
-    window.scrollTo?.(0, 0);
+    leave();
+    const next = resumeRoute(shownRef.current.pages, r);
+    setStack((s) => (next.name === 'home' ? [next] : [...s, next]));
   }, []);
-  const back = useCallback(() => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)), []);
+  const back = useCallback(() => {
+    leave();
+    setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
+  }, []);
+  const setPageDone = useCallback((key: string, done: boolean) => {
+    if (done) scrolls.current.delete(key);
+    setPages((all) => all.map((p) => (p.key === key ? { ...p, done } : p)));
+  }, []);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
   const reindex = useCallback(() => setReindexKey((k) => k + 1), []);
 
@@ -219,7 +238,14 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
           )}
         </header>
         <GameSyncPrompt />
-        <Screen route={route} />
+        {pages.map((p) => (
+          // each page sees its own address, also while another one is on screen
+          <AppContext.Provider key={p.key} value={{ ...ctx, route: p.route }}>
+            <PageSlot shown={p.key === currentKey} scroll={scrolls.current.get(p.key) ?? 0} onDone={(done) => setPageDone(p.key, done)}>
+              <Screen route={p.route} />
+            </PageSlot>
+          </AppContext.Provider>
+        ))}
         <footer className="statusbar" aria-live="polite">
           {gameSync.running && (
             <span className="indexing" data-testid="syncing">

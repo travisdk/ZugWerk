@@ -17,6 +17,7 @@ import type { StoredChapter, UserOpeningRow } from '../data/repositories';
 import { loadWikiIndex } from '../data/wikibooks';
 import type { Key } from '../i18n';
 import { useApp } from './app';
+import { useClosePage } from './keepAlive';
 import { Page, ProgressBar, TrashIcon } from './components';
 import { ColorPicker } from './color';
 import { useAsync } from './hooks';
@@ -36,6 +37,7 @@ type Phase = 'steps' | 'running' | 'preview' | 'cancelled' | 'empty' | 'error';
 
 export function BuildPage({ path: initialPath, color: initialColor }: { path?: string[]; color?: Color }) {
   const { catalog, repos, settings, setSetting, t, go, bump, engine, makeExplorer, auth, authState } = useApp();
+  const closePage = useClosePage();
   const [path, setPath] = useState<string[] | undefined>(initialPath);
   const group: CatalogGroup | undefined = path ? getGroup(catalog, path) : undefined;
   const [color, setColor] = useState<Color>(initialColor ?? (group ? suggestColor(group.opening) : 'white'));
@@ -130,6 +132,7 @@ export function BuildPage({ path: initialPath, color: initialColor }: { path?: s
     };
     const id = await saveBuilt(repos, tree, { name: name.trim() || group.title, catalogOpeningId: group.opening.id, choices }, Date.now());
     bump();
+    closePage();
     go({ name: 'learn', id });
   }
 

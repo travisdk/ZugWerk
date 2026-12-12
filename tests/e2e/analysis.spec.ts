@@ -110,7 +110,10 @@ test('analysis from Learn: play a variation, see lines in plain words and arrows
   await expect(page.getByTestId('saved-list')).toContainText('Queen’s Gambit ideas');
   await page.getByTestId('nav-home').click();
   await page.getByTestId('nav-analysis').click();
-  await expect(page.getByTestId('an-move')).toHaveCount(0); // a fresh board: nothing is kept between visits by itself
+  await expect(page.getByTestId('an-move')).toHaveCount(5); // the board is as it was left
+  await page.getByTestId('new-position').click(); // the board is kept after leaving the page
+  await page.getByTestId('new-start').click();
+  await expect(page.getByTestId('an-move')).toHaveCount(0);
   await page.getByTestId('saved-open').first().click();
   await expect(page.getByTestId('an-move')).toHaveCount(5);
   await expect(page.getByTestId('move-list')).toContainText('Nf3');

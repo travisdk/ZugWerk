@@ -194,7 +194,9 @@ test('piece symbols in the move list, chosen in Settings; no quit button outside
   await page.getByTestId('nav-settings').click();
   await page.getByTestId('move-notation').selectOption('letters');
   await page.getByTestId('nav-analysis').click();
-  await dragMove(page, 'analysis-board', 'e2', 'e4'); // the analysis board starts again after leaving the page
+  await page.getByTestId('new-position').click(); // the board is kept after leaving the page
+  await page.getByTestId('new-start').click();
+  await dragMove(page, 'analysis-board', 'e2', 'e4');
   await expect(page.getByTestId('move-list')).toContainText('e4');
   expect(errors).toEqual([]);
 });

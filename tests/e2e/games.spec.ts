@@ -20,9 +20,13 @@ test('a game against the computer is saved while it is played, can be continued,
   await expect(page.getByTestId('play-status')).toHaveAttribute('data-phase', 'mine', { timeout: 30_000 });
   await mv(page, 'e2', 'e4');
 
-  // leaving the game unfinished keeps it: the setup screen offers to continue it
+  // within the session the game is simply still there after looking elsewhere
   await page.getByTestId('nav-home').click();
   await page.getByTestId('nav-play').click();
+  await expect(page.getByTestId('game-moves')).toContainText('e4');
+
+  // leaving the game unfinished keeps it: a new game can be set up, and the old one continued from there
+  await page.getByTestId('play-new').click();
   await expect(page.getByTestId('play-setup')).toBeVisible();
   await page.getByTestId('unfinished-continue').click();
   await expect(page.getByTestId('game-moves')).toContainText('e4');

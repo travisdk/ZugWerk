@@ -118,7 +118,7 @@ export function Home() {
         ))}
       </div>
       <p className="addlink">
-        <button className="link-button" onClick={() => go({ name: 'add' })}>
+        <button className="link-button" onClick={() => go({ name: 'add', kind: 'repertoire' })}>
           {t('addYourOwn')}
         </button>
       </p>

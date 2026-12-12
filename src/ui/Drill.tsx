@@ -4,6 +4,7 @@ import { DrillSession, planDrill } from '../core/drill';
 import type { MoveVerdict } from '../core/moveJudge';
 import type { DrillOpening, SessionSummary } from '../core/drill';
 import { useApp } from './app';
+import { useCloseWhenLeft } from './keepAlive';
 import { Board } from './Board';
 import { Page, ProgressBar, YouAreIn } from './components';
 import { isLowCoverage } from './extendUi';
@@ -242,6 +243,8 @@ function DrillBody({ loaded, onTactics, onReload }: { loaded: Loaded; onTactics?
     [hint, showMe, quit, phase, explaining],
   );
 
+  // a finished session is not kept: the next "Train now" is a new one. With puzzles still to come, it stays.
+  useCloseWhenLeft(phase === 'done' && !onTactics);
   const progress = session.progress;
   const interactive = useMemo(
     () => (!explaining && (phase === 'ask' || phase === 'revealed') ? { color: orientation, onMove: (orig: string, dest: string) => handleMove(orig, dest) } : null),

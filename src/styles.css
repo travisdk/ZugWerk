@@ -494,3 +494,6 @@ label:not(.field-row):not(.check):not(.radio):not(.switch):not(.choice):has(> in
 label[for] { display: block; margin-bottom: 0.5rem; }
 label[for] + :is(input, textarea, select) { display: block; width: 100%; box-sizing: border-box; margin-bottom: 0.9rem; }
 .row-actions:has(> label) { align-items: end; }
+
+/* the pages kept behind the one on screen (see ui/keepAlive.tsx) add no boxes of their own */
+.page-host, .page-slot { display: contents; }

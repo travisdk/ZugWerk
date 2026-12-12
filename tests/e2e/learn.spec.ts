@@ -111,7 +111,7 @@ test('Englund as White: the side is asked, never guessed; Learn is played by han
   await expect(page.getByTestId('color-badge')).toHaveText('You play White');
 });
 
-test('flip the board with F: a move can be played on the flipped board, nothing is saved, and the view starts again on the next page', async ({ page }) => {
+test('flip the board with F: a move can be played on the flipped board, nothing is saved, and the view is kept when coming back', async ({ page }) => {
   await importEnglund(page, 'white');
   await expect(prompt(page)).toHaveAttribute('data-phase', 'waiting');
   await expect(board(page)).toHaveClass(/orientation-white/);
@@ -129,7 +129,7 @@ test('flip the board with F: a move can be played on the flipped board, nothing 
     return (await z.repos.openings.list())[0]!.color;
   })).toBe('white');
 
-  // the button flips it back, and leaving the page resets the view
+  // the button flips it back; a flipped view is still flipped after leaving the page
   await page.getByTestId('flip-board').click();
   await expect(board(page)).toHaveClass(/orientation-white/);
   await page.keyboard.press('f');
@@ -137,7 +137,7 @@ test('flip the board with F: a move can be played on the flipped board, nothing 
   await page.getByRole('button', { name: /Close/ }).click();
   await expect(page.getByTestId('phase-learn')).toBeVisible();
   await page.getByTestId('phase-learn').click();
-  await expect(board(page)).toHaveClass(/orientation-white/);
+  await expect(board(page)).toHaveClass(/orientation-black/);
 });
 
 test('Back takes my last move back so I can see the position again, and the line can still be finished', async ({ page }) => {
