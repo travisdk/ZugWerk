@@ -6,7 +6,7 @@ import { hasPuzzles } from '../data/puzzleStore';
 import { fensAlong } from '../core/tree';
 import { useApp } from './app';
 import { Board } from './Board';
-import { ExternalLink, Page, ProgressBar, YouAreIn } from './components';
+import { ExternalLink, Page, ProgressBar, TrashIcon, YouAreIn } from './components';
 import { useAsync } from './hooks';
 import { lineStatuses } from '../core/dailyPlan';
 import type { LineStatus } from '../core/dailyPlan';
@@ -25,6 +25,7 @@ import { OpeningConflicts } from './CleanUp';
 import { PositionActions } from './PositionActions';
 import { modelLineOf } from '../core/modelGames';
 import { ModelGamesPanel } from './ModelGames';
+import { OwnGamesButton } from './OwnGames';
 
 /** One opening with its three phases: Learn, Drill, Play (later). */
 export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boolean }) {
@@ -128,6 +129,7 @@ export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boo
                   <button className="link-button" onClick={() => setModelOpen(modelOpen === i ? undefined : i)} aria-expanded={modelOpen === i} data-testid="line-model">
                     {t('modelTitle')}
                   </button>
+                  <OwnGamesButton fen={tree.nodes[l.nodes.at(-1)!]!.fen} />
                   {modelOpen === i && <ModelGamesPanel line={modelLineOf(tree, l.nodes)} color={row.color} />}
                 </li>
               ))}
@@ -183,8 +185,8 @@ export function OpeningPage({ id, switchColor }: { id: number; switchColor?: boo
           )}
           <section>
             {!confirming ? (
-              <button className="btn ghost danger" onClick={() => setConfirming(true)}>
-                {t('remove')}
+              <button className="btn ghost danger" onClick={() => setConfirming(true)} aria-label={t('remove')} title={t('remove')} data-testid="remove-opening">
+                <TrashIcon />
               </button>
             ) : (
               <div className="confirm">

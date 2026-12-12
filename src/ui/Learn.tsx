@@ -33,6 +33,7 @@ import type { WikiIndex } from '../core/wikibooks';
 import { teaser } from '../core/sentences';
 import { modelLineOf } from '../core/modelGames';
 import { ModelGamesPanel } from './ModelGames';
+import { OwnGamesButton } from './OwnGames';
 
 interface LearnData {
   row: UserOpeningRow;
@@ -383,6 +384,7 @@ function LearnBody({ id, data, focusNode, onDone }: { id: number; data: LearnDat
                 <button className="btn ghost small" onClick={() => setShowModel((v) => !v)} aria-expanded={showModel} data-testid="learn-masters">
                   {t('learnMasters')}
                 </button>
+                <OwnGamesButton fen={tree.nodes[nodes.at(-1)!]!.fen} />
               </div>
               {showModel && <ModelGamesPanel line={modelLineOf(tree, nodes)} color={row.color} />}
             </div>

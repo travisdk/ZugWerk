@@ -15,6 +15,9 @@ import { Repos } from './data/repositories';
 import type { Settings } from './data/repositories';
 import { bundledCurated } from './data/curatedBundled';
 import { makeT } from './i18n';
+import { TopNav } from './ui/TopNav';
+import { ECO_BACKFILL_KEY, backfillEco } from './core/libraryImport';
+import { FullscreenButton } from './ui/FullscreenButton';
 import { Screen } from './ui/pages';
 import { AppContext } from './ui/app';
 import type { AppCtx } from './ui/app';
@@ -52,6 +55,18 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
   useEffect(() => void auth.init(), [auth]);
   // an import the app was closed in is removed completely, so no half collection is ever searched
   useEffect(() => void repos.library.dropUnfinished().catch(() => undefined), [repos]);
+  // collections imported before ECO codes existed get theirs from their moves, once, in the background
+  useEffect(() => {
+    const stop = { aborted: false };
+    void (async () => {
+      if (await repos.settings.getRaw(ECO_BACKFILL_KEY)) return;
+      await backfillEco(repos.library, catalog, { signal: stop });
+      if (!stop.aborted) await repos.settings.setRaw(ECO_BACKFILL_KEY, true);
+    })().catch(() => undefined);
+    return () => {
+      stop.aborted = true;
+    };
+  }, [repos, catalog]);
   const api = useMemo(() => new LichessApi(http, { token: () => auth.token, onUnauthorized: () => void auth.handleUnauthorized() }), [http, auth]);
 
   const engine = useMemo<Engine>(() => {
@@ -152,13 +167,6 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
   }, [api, catalog, repos, reindexKey, settings.indexCurated]);
 
   const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, http, engine, makeExplorer, auth, authState, route, go, back, version, bump, indexing, indexPhase, setIndexFocus, reindex };
-  const nav = (name: Route['name'], label: string, extra?: string) => (
-    <button className={`nav-item ${route.name === name ? 'active' : ''}`} onClick={() => go({ name } as Route)} data-testid={`nav-${name}`}>
-      {label}
-      {extra}
-    </button>
-  );
-
   return (
     <AppContext.Provider value={ctx}>
       <div className={`app theme-${settings.boardTheme} pieces-${settings.pieceSet}`}>
@@ -166,21 +174,26 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
           <button className="brand" onClick={() => go({ name: 'home' })} aria-label={APP_NAME}>
             <span className="logo">♞</span> {APP_NAME}
           </button>
-          <nav>
-            {nav('home', t('navHome'))}
-            {nav('repertoire', t('navRepertoire'))}
-            {nav('analysis', t('navAnalysis'))}
-            {nav('play', t('navPlay'))}
-            {nav('games', t('navGames'))}
-            {nav('add', t('navAdd'))}
-            {nav('problems', t('navProblems'))}
-            {nav('settings', t('navSettings'))}
-          </nav>
+          <TopNav />
           {stack.length > 1 && (
             <button className="btn ghost back" onClick={back} data-testid="back">
               ← {t('back')}
             </button>
           )}
+          <button
+            className={`btn ghost icon-btn ${route.name === 'settings' ? 'active' : ''}`}
+            onClick={() => go({ name: 'settings' })}
+            aria-label={t('navSettings')}
+            title={t('navSettings')}
+            aria-current={route.name === 'settings' ? 'page' : undefined}
+            data-testid="nav-settings"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+            </svg>
+          </button>
+          {'__TAURI_INTERNALS__' in window && <FullscreenButton />}
           {'__TAURI_INTERNALS__' in window && (
             <button className="btn ghost window-close" onClick={() => void getCurrentWindow().minimize()} aria-label={t('minimizeWindow')} title={t('minimizeWindow')} data-testid="minimize-window">
               –

@@ -17,7 +17,7 @@ import type { StoredChapter, UserOpeningRow } from '../data/repositories';
 import { loadWikiIndex } from '../data/wikibooks';
 import type { Key } from '../i18n';
 import { useApp } from './app';
-import { Page, ProgressBar } from './components';
+import { Page, ProgressBar, TrashIcon } from './components';
 import { ColorPicker } from './color';
 import { useAsync } from './hooks';
 import { LEVEL_KEY } from './levelText';
@@ -421,8 +421,8 @@ export function TreeView({ tree, id, busy, onRemove, onSwap }: { tree: BuiltTree
               ) : (
                 <>
                   <span className="muted small">{t('previewShare', { pct: Math.max(1, Math.round(c.prob * 100)) })}</span>
-                  <button className="link-button danger" disabled={busy} onClick={() => onRemove(c.id)} aria-label={t('previewRemoveLabel', { move: c.san })} data-testid="tree-remove">
-                    {t('previewRemove')}
+                  <button className="link-button danger" disabled={busy} onClick={() => onRemove(c.id)} aria-label={t('previewRemoveLabel', { move: c.san })} title={t('previewRemoveLabel', { move: c.san })} data-testid="tree-remove">
+                    <TrashIcon />
                   </button>
                 </>
               )}

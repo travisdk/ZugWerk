@@ -1,3 +1,4 @@
+mod backup;
 mod oauth;
 mod secrets;
 mod selftest;
@@ -9,7 +10,15 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_http::init())
+        .setup(|app| {
+            // a restore chosen in the last run is put in place before the page opens the data
+            backup::apply_pending_restore(app);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            backup::list_backups,
+            backup::stage_restore,
+            backup::restart_app,
             secrets::secret_get,
             secrets::secret_set,
             secrets::secret_delete,

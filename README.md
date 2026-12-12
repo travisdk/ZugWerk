@@ -8,8 +8,8 @@ A free, open source chess opening trainer (Tauri 2 + React + TypeScript, AGPL-3.
 pnpm install
 pnpm dev          # web UI in the browser
 pnpm tauri dev    # desktop app
-pnpm test         # unit tests (vitest)
-pnpm e2e          # Playwright flows, all network mocked
+pnpm test         # unit tests (vitest, tests/unit)
+pnpm e2e          # Playwright flows (tests/e2e), all network mocked
 cargo test --lib  # in src-tauri: Rust unit tests
 pnpm tauri build  # release build
 ```
