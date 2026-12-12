@@ -135,6 +135,16 @@ export class LichessApi {
     return parseStudyList(await res.text());
   }
 
+  /** A page of the user's games, oldest first, one JSON object per line with the PGN inside. */
+  async userGames(username: string, q: { perfs: readonly string[]; since?: number; max: number }): Promise<string> {
+    const params = new URLSearchParams({ perfType: q.perfs.join(','), max: String(q.max), sort: 'dateAsc', pgnInJson: 'true', clocks: 'false', evals: 'false', opening: 'true' });
+    if (q.since !== undefined) params.set('since', String(q.since));
+    const res = await this.fetchOk('GET', `${LICHESS_BASE}/api/games/user/${encodeURIComponent(username)}?${params}`, {
+      Accept: 'application/x-ndjson',
+    });
+    return res.text();
+  }
+
   /** Cheap change check: the Last-Modified header of the study export. */
   async studyLastModified(studyId: string): Promise<string | null> {
     const res = await this.fetchOk('HEAD', `${LICHESS_BASE}/api/study/${studyId}.pgn`);

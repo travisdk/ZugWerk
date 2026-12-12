@@ -17,6 +17,7 @@ import { documentDir, homeDir } from '@tauri-apps/api/path';
 import { invoke } from '@tauri-apps/api/core';
 import { backupPath, backupSize, writeBackup } from '../data/backup';
 import type { BackupInfo } from '../data/backup';
+import { GameSyncSettings } from './gameSync';
 import { useApp } from './app';
 import { ExternalLink, Page } from './components';
 import { useAsync } from './hooks';
@@ -220,6 +221,8 @@ export function SettingsPage() {
         </section>
 
         <LichessSection />
+
+        <GameSyncSettings />
 
         <section className="panel" data-testid="authors">
           <h2>{t('authors')}</h2>

@@ -256,10 +256,11 @@ describe('the migration on a database with existing data', () => {
     const db = await memoryDb(); // migrated to the latest
     await db.execute(`DELETE FROM meta WHERE key = 'schema_version'`);
     await db.execute(`DROP TABLE model_games`);
-    // back to the state before the ECO column too: the two last migrations run on data that was already there
+    // back to the state before the ECO column and the synced games too: the three last migrations run on data that was already there
+    await db.execute(`DROP TABLE lichess_game`);
     await db.execute(`DROP INDEX pgn_game_eco`);
     await db.execute(`ALTER TABLE pgn_game DROP COLUMN eco`);
-    await db.execute(`INSERT INTO meta (key, value) VALUES ('schema_version', '${MIGRATIONS.length - 2}')`);
+    await db.execute(`INSERT INTO meta (key, value) VALUES ('schema_version', '${MIGRATIONS.length - 3}')`);
     await db.execute(`INSERT INTO settings (key, value) VALUES ('keep', '"me"')`);
     await migrate(db);
     expect((await db.select<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`))[0]!.value).toBe(String(MIGRATIONS.length));

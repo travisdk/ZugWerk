@@ -251,6 +251,10 @@ export const MIGRATIONS: string[][] = [
     `ALTER TABLE pgn_game ADD COLUMN eco TEXT NOT NULL DEFAULT ''`,
     `CREATE INDEX IF NOT EXISTS pgn_game_eco ON pgn_game (eco)`,
   ],
+  // the Lichess games already fetched into a synced collection, so none is added twice
+  [
+    `CREATE TABLE IF NOT EXISTS lichess_game (import_id INTEGER NOT NULL, lichess_id TEXT NOT NULL, PRIMARY KEY (import_id, lichess_id))`,
+  ],
 ];
 
 export async function migrate(db: SqlDriver): Promise<void> {

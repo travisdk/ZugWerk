@@ -46,6 +46,8 @@ export interface Settings {
   learnPasses: Passes;
   /** The tab of the Games screen the user looked at last. */
   gamesTab: GamesTab;
+  /** Keep a collection of the user's own Lichess games up to date. 'ask': not asked yet. */
+  lichessSync: 'ask' | 'on' | 'off';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -65,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   levelChosen: false,
   learnPasses: LEARN_PASSES_DEFAULT,
   gamesTab: 'mine',
+  lichessSync: 'ask',
 };
 
 export class SettingsRepo {
@@ -1232,7 +1235,20 @@ export class LibraryRepo {
   async removeImport(importId: number): Promise<void> {
     await this.db.execute(`DELETE FROM pgn_position WHERE game_id IN (SELECT id FROM pgn_game WHERE import_id = ?)`, [importId]);
     await this.db.execute(`DELETE FROM pgn_game WHERE import_id = ?`, [importId]);
+    await this.db.execute(`DELETE FROM lichess_game WHERE import_id = ?`, [importId]);
     await this.db.execute(`DELETE FROM pgn_import WHERE id = ?`, [importId]);
+  }
+
+  /** Which of these Lichess games the collection has had already (also those the user deleted: they do not come back). */
+  async knownLichessIds(importId: number, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.db.select<{ lichess_id: string }>(`SELECT lichess_id FROM lichess_game WHERE import_id = ? AND lichess_id IN (${ids.map(() => '?').join(', ')})`, [importId, ...ids]);
+    return new Set(rows.map((r) => String(r.lichess_id)));
+  }
+
+  async addLichessIds(importId: number, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db.execute(`INSERT OR IGNORE INTO lichess_game (import_id, lichess_id) VALUES ${ids.map(() => '(?, ?)').join(', ')}`, ids.flatMap((id) => [importId, id]));
   }
 
   /** Remove one game of a collection. A collection left without games goes too. */
@@ -1244,7 +1260,8 @@ export class LibraryRepo {
     await this.db.execute(`DELETE FROM pgn_game WHERE id = ?`, [gameId]);
     await this.db.execute(`UPDATE pgn_import SET games = MAX(0, games - 1) WHERE id = ?`, [importId]);
     const left = await this.db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM pgn_game WHERE import_id = ?`, [importId]);
-    if (Number(left[0]?.n ?? 0) === 0) await this.db.execute(`DELETE FROM pgn_import WHERE id = ?`, [importId]);
+    const synced = await this.db.select(`SELECT 1 FROM lichess_game WHERE import_id = ? LIMIT 1`, [importId]);
+    if (Number(left[0]?.n ?? 0) === 0 && synced.length === 0) await this.db.execute(`DELETE FROM pgn_import WHERE id = ?`, [importId]);
   }
 
   async gamesWithoutEco(afterId: number, limit: number): Promise<{ id: number; pgn: string }[]> {

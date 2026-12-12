@@ -36,7 +36,7 @@ describe('schema and settings', () => {
     await migrate(repos.db);
     await migrate(repos.db);
     const v = await repos.db.select<{ value: string }>(`SELECT value FROM meta WHERE key='schema_version'`);
-    expect(v[0]!.value).toBe('12');
+    expect(v[0]!.value).toBe('13');
   });
   it('returns defaults and stores overrides', async () => {
     const s = await repos.settings.load();

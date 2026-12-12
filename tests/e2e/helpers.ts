@@ -13,6 +13,8 @@ export interface Mocks {
   studies?: 'one' | 'two-slow';
   /** What study exports do: fine, always fail with 500, or answer 429 this many times first. */
   exports?: 'ok' | 'fail' | { rateLimited: number };
+  /** The user's own games on Lichess, one JSON line each; none when left out. */
+  userGames?: string;
 }
 
 const STUDY_LIST = '{"id":"AAAAAAAA","name":"Mini Caro-Kann","createdAt":1,"updatedAt":7}\n';
@@ -66,6 +68,9 @@ export async function mockNetwork(page: Page, mocks: Mocks = { explorer: 'auth',
       return req.headers().authorization === 'Bearer lio_TEST'
         ? fulfill(r, 200, '{"id":"testuser","username":"TestUser"}', { 'content-type': 'application/json' })
         : fulfill(r, 401);
+    }
+    if (url.includes('/api/games/user/')) {
+      return fulfill(r, 200, mocks.userGames ?? '', { 'content-type': 'application/x-ndjson' });
     }
     if (url.includes('/game/export/')) {
       return url.includes('/game/export/zEaZZlau.pgn') ? fulfill(r, 200, MASTER_GAME_PGN, { 'content-type': 'application/x-chess-pgn' }) : fulfill(r, 404);

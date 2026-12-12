@@ -299,6 +299,8 @@ input[type='range'] { accent-color: var(--accent); width: 14rem; }
 .choice-row { display: flex; gap: 1.2rem; flex-wrap: wrap; margin: 0.4rem 0 1rem; }
 .pick-list { list-style: none; padding: 0; margin: 0.5rem 0 1rem; display: grid; gap: 0.3rem; }
 .login-card { background: var(--surface-2); border-radius: 12px; padding: 0.8rem 1rem; margin: 0.8rem 0; }
+.sync-prompt { position: fixed; right: 1.2rem; bottom: 2.4rem; z-index: 20; max-width: 28rem; margin: 0; box-sizing: border-box; border: 1px solid var(--line, #d8d4cb); box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); }
+.sync-prompt p { margin: 0 0 0.5rem; }
 .build-tree { list-style: none; margin: 0; padding-left: 1.1rem; border-left: 2px solid var(--line, #d8d4cb); }
 .build-tree > li { margin: 0.25rem 0; }
 .tree-row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }

@@ -15,6 +15,7 @@ import { Repos } from './data/repositories';
 import type { Settings } from './data/repositories';
 import { bundledCurated } from './data/curatedBundled';
 import { makeT } from './i18n';
+import { GameSyncPrompt, useGameSync } from './ui/gameSync';
 import { TopNav } from './ui/TopNav';
 import { ECO_BACKFILL_KEY, backfillEco } from './core/libraryImport';
 import { FullscreenButton } from './ui/FullscreenButton';
@@ -166,7 +167,19 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
     };
   }, [api, catalog, repos, reindexKey, settings.indexCurated]);
 
-  const ctx: AppCtx = { repos, catalog, settings, setSetting, t, api, http, engine, makeExplorer, auth, authState, route, go, back, version, bump, indexing, indexPhase, setIndexFocus, reindex };
+  const gameSync = useGameSync({
+    repos,
+    api,
+    catalog,
+    username: authState.phase === 'in' ? authState.username : undefined,
+    enabled: settings.lichessSync === 'on',
+    setEnabled: (value) => void setSetting('lichessSync', value),
+    bump,
+    startDelayMs: testConfig()?.startDelayMs ?? 4000,
+    rateWaitMs: testConfig()?.rateLimitWaitMs,
+  });
+
+  const ctx: AppCtx = { gameSync, repos, catalog, settings, setSetting, t, api, http, engine, makeExplorer, auth, authState, route, go, back, version, bump, indexing, indexPhase, setIndexFocus, reindex };
   return (
     <AppContext.Provider value={ctx}>
       <div className={`app theme-${settings.boardTheme} pieces-${settings.pieceSet}`}>
@@ -205,8 +218,14 @@ export function App({ repos, catalog, initial }: { repos: Repos; catalog: Catalo
             </button>
           )}
         </header>
+        <GameSyncPrompt />
         <Screen route={route} />
         <footer className="statusbar" aria-live="polite">
+          {gameSync.running && (
+            <span className="indexing" data-testid="syncing">
+              <span className="spinner" aria-hidden /> {t('syncRunning', { n: gameSync.added })}
+            </span>
+          )}
           {indexing && indexing.total > 0 && (
             <span className="indexing" data-testid="indexing">
               <span className="spinner" aria-hidden /> {t('indexing', { a: indexing.done, b: indexing.total, author: indexing.author })}

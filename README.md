@@ -39,6 +39,13 @@ versions in the database is moved into the keychain at startup. Under *Advanced*
 paste a personal token instead; it is stored the same way (and is not revoked on sign out, since it
 is yours).
 
+### Your own games
+
+The first time you are signed in, Zugwerk asks whether it should fetch your own games. If you say yes, your blitz,
+rapid, classical and correspondence games (no bullet, no variants) are saved as the collection "Lichess: <name>", and
+new ones are fetched each time Zugwerk starts. They show up under Games and in "Your games from this position" on the
+Analysis screen. Settings has the on/off switch, "Sync now", and a button that removes the fetched games again.
+
 ## Repertoire, colours, explanations and tactics
 
 - **My repertoire** lists every opening you are learning, always in two sections: White and Black.
