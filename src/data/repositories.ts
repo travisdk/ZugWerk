@@ -1241,9 +1241,13 @@ export class LibraryRepo {
 
   /** Which of these Lichess games the collection has had already (also those the user deleted: they do not come back). */
   async knownLichessIds(importId: number, ids: string[]): Promise<Set<string>> {
-    if (ids.length === 0) return new Set();
-    const rows = await this.db.select<{ lichess_id: string }>(`SELECT lichess_id FROM lichess_game WHERE import_id = ? AND lichess_id IN (${ids.map(() => '?').join(', ')})`, [importId, ...ids]);
-    return new Set(rows.map((r) => String(r.lichess_id)));
+    const known = new Set<string>();
+    for (let at = 0; at < ids.length; at += POSITION_ROWS_PER_INSERT) {
+      const part = ids.slice(at, at + POSITION_ROWS_PER_INSERT);
+      const rows = await this.db.select<{ lichess_id: string }>(`SELECT lichess_id FROM lichess_game WHERE import_id = ? AND lichess_id IN (${part.map(() => '?').join(', ')})`, [importId, ...part]);
+      for (const r of rows) known.add(String(r.lichess_id));
+    }
+    return known;
   }
 
   async addLichessIds(importId: number, ids: string[]): Promise<void> {

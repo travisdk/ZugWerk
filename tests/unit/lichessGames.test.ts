@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LICHESS_SYNC_KEY, SYNC_OVERLAP_MS, SYNC_PAGE, SyncCollectionRemoved, parseGameLines, syncLichessGames } from '../../src/core/lichessGames';
+import { LICHESS_SYNC_KEY, SYNC_OVERLAP_MS, SYNC_WINDOW_MS, SyncCollectionRemoved, parseGameLines, syncLichessGames } from '../../src/core/lichessGames';
 import type { LichessGame, LichessSyncState } from '../../src/core/lichessGames';
 import { LichessApi, LichessError } from '../../src/core/lichess';
 import { positionKey } from '../../src/core/explorer';
@@ -7,6 +7,8 @@ import { Repos } from '../../src/data/repositories';
 import { memoryDb } from './nodeDriver';
 
 const NOW = 1_700_000_000_000;
+/** The fake account is a little over three spans old. */
+const CREATED = NOW - 3 * SYNC_WINDOW_MS - 1000;
 let repos: Repos;
 beforeEach(async () => {
   repos = new Repos(await memoryDb());
@@ -14,26 +16,25 @@ beforeEach(async () => {
 
 const game = (n: number, over: Partial<LichessGame> = {}): LichessGame => ({
   id: `game${String(n).padStart(4, '0')}`,
-  createdAt: 10 * SYNC_OVERLAP_MS + n * 1000,
+  createdAt: CREATED + n * 1000,
   variant: 'standard',
   pgn: `[Event "Rated blitz game"]\n[White "Me"]\n[Black "Other ${n}"]\n[Date "2026.01.01"]\n[Result "1-0"]\n\n1. d4 d5 2. Bf4 1-0`,
   ...over,
 });
 
-type Query = { perfs: readonly string[]; since?: number; max: number };
-/** Lichess as the sync sees it: games oldest first from `since`, at most `max`. Correspondence is the ids that start with "c". */
+type Query = { perfs: readonly string[]; since?: number; until?: number };
+/** Lichess as the sync sees it: the games of a span of time. Correspondence is the ids that start with "c". */
 function fakeApi(games: LichessGame[]) {
   const calls: Query[] = [];
   const userGames = async (_u: string, q: Query) => {
     calls.push(q);
     return games
-      .filter((g) => g.createdAt >= (q.since ?? 0) && (q.perfs.length > 1 || g.id.startsWith('c')))
-      .sort((a, b) => a.createdAt - b.createdAt)
-      .slice(0, q.max)
+      .filter((g) => g.createdAt >= (q.since ?? 0) && g.createdAt <= (q.until ?? Infinity) && (q.perfs.length > 1 || g.id.startsWith('c')))
       .map((g) => JSON.stringify(g))
+      .reverse()
       .join('\n');
   };
-  return { calls, api: { userGames } };
+  return { calls, api: { userGames, accountCreatedAt: async () => CREATED } };
 }
 
 const state = async () => (await repos.settings.getRaw(LICHESS_SYNC_KEY)) as LichessSyncState | undefined;
@@ -49,22 +50,33 @@ describe('syncing the user\'s Lichess games', () => {
     expect((await state())?.lastSyncAt).toBe(NOW);
   });
 
-  it('fetches page by page, and only what is new the next time', async () => {
-    const games = Array.from({ length: SYNC_PAGE + 5 }, (_, i) => game(i));
+  it('asks span by span from the day the account was made, and only for what is new the next time', async () => {
+    const games = [game(1), game(2, { createdAt: CREATED + 2 * SYNC_WINDOW_MS }), game(3, { createdAt: NOW - 5 })];
     const first = fakeApi(games);
-    expect(await run(first.api)).toBe(SYNC_PAGE + 5);
-    expect(first.calls).toHaveLength(2);
-    expect(first.calls[0]!.since).toBeUndefined();
+    expect(await run(first.api)).toBe(3);
+    expect(first.calls).toHaveLength(4);
+    expect(first.calls[0]).toMatchObject({ since: CREATED, until: CREATED + SYNC_WINDOW_MS - 1 });
+    expect(first.calls[1]!.since).toBe(CREATED + SYNC_WINDOW_MS);
+    expect(first.calls[3]!.until).toBe(NOW);
+    expect((await repos.library.search({})).map((g) => g.black)).toEqual(['Other 3', 'Other 2', 'Other 1']);
 
-    games.push(game(SYNC_PAGE + 5));
+    games.push(game(4, { createdAt: NOW + 5 }));
     const second = fakeApi(games);
-    expect(await run(second.api)).toBe(1);
-    expect(second.calls[0]!.since).toBe(game(SYNC_PAGE + 4).createdAt - SYNC_OVERLAP_MS);
-    expect((await repos.library.imports())[0]!.games).toBe(SYNC_PAGE + 6);
+    expect(await run(second.api, { now: () => NOW + 10 })).toBe(1);
+    expect(second.calls[0]!.since).toBe(NOW - SYNC_OVERLAP_MS);
+    expect((await repos.library.imports())[0]!.games).toBe(4);
+  });
+
+  it('goes through everything again when the state says nothing about how far it got, without doubling', async () => {
+    await run(fakeApi([game(1)]).api);
+    const s = (await state())!;
+    await repos.settings.setRaw(LICHESS_SYNC_KEY, { username: s.username, importId: s.importId, newest: NOW });
+    expect(await run(fakeApi([game(1), game(2)]).api)).toBe(1);
+    expect((await repos.library.imports())[0]!.games).toBe(2);
   });
 
   it('finds a correspondence game that ended long after it started', async () => {
-    const games = [game(1), game(9 * 100_000)];
+    const games = [game(1)];
     await run(fakeApi(games).api);
     games.push(game(0, { id: 'corr0001' }));
     expect(await run(fakeApi(games).api)).toBe(1);
@@ -87,26 +99,28 @@ describe('syncing the user\'s Lichess games', () => {
     const ok = fakeApi([game(1)]).api;
     let limited = 1;
     const wait = vi.fn(async () => undefined);
-    const api = { userGames: async (u: string, q: Query) => (limited-- > 0 ? Promise.reject(new LichessError('slow', 429)) : ok.userGames(u, q)) };
+    const api = { ...ok, userGames: async (u: string, q: Query) => (limited-- > 0 ? Promise.reject(new LichessError('slow', 429)) : ok.userGames(u, q)) };
     expect(await run(api, { wait })).toBe(1);
     expect(wait).toHaveBeenCalledTimes(1);
 
-    const never = { userGames: async () => Promise.reject(new LichessError('slow', 429)) };
+    await repos.settings.deleteRaw(LICHESS_SYNC_KEY);
+    const never = { ...ok, userGames: async () => Promise.reject(new LichessError('slow', 429)) };
     await expect(run(never, { wait })).rejects.toThrow('slow');
     expect(wait).toHaveBeenCalledTimes(3);
   });
 
   it('keeps what it has when it is stopped, and continues from there', async () => {
-    const games = Array.from({ length: SYNC_PAGE + 5 }, (_, i) => game(i));
+    const games = [game(1), game(2, { createdAt: CREATED + SYNC_WINDOW_MS + 5 })];
     const signal = { aborted: false };
-    await run(fakeApi(games).api, { signal, onProgress: (n) => void (signal.aborted = n >= SYNC_PAGE) });
+    await run(fakeApi(games).api, { signal, onProgress: (n) => void (signal.aborted = n >= 1) });
     expect((await state())?.lastSyncAt).toBeUndefined();
-    expect(await run(fakeApi(games).api)).toBe(5);
+    expect(await run(fakeApi(games).api)).toBe(1);
   });
 
   it('stops when the collection is removed during the download', async () => {
     const api = fakeApi([game(1)]).api;
     const removing = {
+      ...api,
       userGames: async (u: string, q: Query) => {
         for (const i of await repos.library.imports()) await repos.library.removeImport(i.id);
         return api.userGames(u, q);
@@ -124,13 +138,14 @@ describe('syncing the user\'s Lichess games', () => {
 });
 
 describe('the request for the games', () => {
-  it('asks for the games oldest first, without bullet, and sends the login', async () => {
+  it('asks for a span of time without bullet and without a limit, and sends the login', async () => {
     const request = vi.fn(async (_m: string, _u: string, _h?: Record<string, string>) => ({ status: 200, headers: new Headers(), text: async () => '' }));
-    await new LichessApi({ request }, { token: () => 'tok' }).userGames('Me', { perfs: ['blitz', 'rapid'], since: 5, max: 300 });
+    await new LichessApi({ request }, { token: () => 'tok' }).userGames('Me', { perfs: ['blitz', 'rapid'], since: 5, until: 9 });
     const [, url, headers] = request.mock.calls[0]!;
     const u = new URL(url);
     expect(u.pathname).toBe('/api/games/user/Me');
-    expect(Object.fromEntries(u.searchParams)).toMatchObject({ perfType: 'blitz,rapid', since: '5', max: '300', sort: 'dateAsc', pgnInJson: 'true' });
+    expect(Object.fromEntries(u.searchParams)).toMatchObject({ perfType: 'blitz,rapid', since: '5', until: '9', pgnInJson: 'true' });
+    expect(u.searchParams.has('max')).toBe(false);
     expect(headers).toMatchObject({ Authorization: 'Bearer tok', Accept: 'application/x-ndjson' });
   });
 

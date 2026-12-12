@@ -69,6 +69,9 @@ export async function mockNetwork(page: Page, mocks: Mocks = { explorer: 'auth',
         ? fulfill(r, 200, '{"id":"testuser","username":"TestUser"}', { 'content-type': 'application/json' })
         : fulfill(r, 401);
     }
+    if (url.endsWith('/api/user/TestUser')) {
+      return fulfill(r, 200, JSON.stringify({ createdAt: Date.now() - 86_400_000 }), { 'content-type': 'application/json' });
+    }
     if (url.includes('/api/games/user/')) {
       return fulfill(r, 200, mocks.userGames ?? '', { 'content-type': 'application/x-ndjson' });
     }
